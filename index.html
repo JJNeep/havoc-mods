@@ -1,8 +1,130 @@
-<!doctype html><meta charset="utf-8"><title>Havoc City Mods</title>
-<body style="font:16px system-ui;background:#121216;color:#eee;max-width:640px;margin:40px auto;padding:0 16px">
-<h2>Havoc City mods</h2>
-<p>Show your bookmarks bar (Ctrl+Shift+B), then drag this button onto it:</p>
-<p><a id="bm" style="background:#d22f3c;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600">Havoc Mods</a></p>
-<p>Open <a style="color:#f88" href="https://gooberguy811-del.github.io/havoc-city/">Havoc City</a>, get into the game, click the bookmark, then press ` for the replay menu.</p>
-<p>Want it to load automatically? Download the repo (<a style="color:#f88" href="https://github.com/JJNeep/havoc-mods">Code → Download ZIP</a>) and follow the extension steps in the README.</p>
-<script>document.getElementById('bm').href="javascript:(async()=>{const B='https://raw.githubusercontent.com/JJNeep/havoc-mods/main/';window.__HAVOC_MODS_BASE=B;const t=await(await fetch(B+'loader.js?t='+Date.now(),{cache:'no-store'})).text();const s=document.createElement('script');s.textContent=t;document.head.appendChild(s);s.remove()})()";</script>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Havoc City Mods</title>
+<style>
+  :root { --bg: #0f0f13; --card: #18181f; --line: #2c2c36; --text: #ececf1; --dim: #9a9aa8; --red: #d22f3c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, Segoe UI, sans-serif; }
+  a { color: #ff8d96; }
+  header { padding: 36px 20px 18px; max-width: 1040px; margin: 0 auto; }
+  h1 { margin: 0; font-size: 30px; letter-spacing: -.5px; }
+  h1 span { color: var(--red); }
+  .sub { color: var(--dim); margin-top: 4px; }
+  main { max-width: 1040px; margin: 0 auto; padding: 0 20px 60px; }
+  .how { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 22px; }
+  .how b { display: block; }
+  .how div { color: var(--dim); font-size: 14px; }
+  .how div b { color: var(--text); font-size: 15px; }
+  kbd { background: #26262f; border: 1px solid #3c3c48; border-radius: 4px; padding: 0 5px; font-size: 12px; }
+  .bar { display: flex; gap: 10px; align-items: center; margin: 22px 0 14px; flex-wrap: wrap; }
+  .bar input { flex: 1; min-width: 200px; background: var(--card); border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 9px 12px; font: inherit; }
+  .count { color: var(--dim); font-size: 14px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; }
+  .card.all { border-color: var(--red); }
+  .thumb { aspect-ratio: 16 / 8; background: #22222b center / cover no-repeat; display: flex; align-items: center; justify-content: center; color: #555; font-size: 40px; }
+  .body { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
+  .title { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .title h2 { margin: 0; font-size: 18px; }
+  .ver { font-size: 12px; color: var(--dim); border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; }
+  .off { font-size: 12px; color: #f0b35a; }
+  .desc { color: var(--dim); font-size: 14px; flex: 1; }
+  .use { font-size: 13px; color: var(--text); background: #20202a; border-radius: 6px; padding: 5px 8px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .drag { background: var(--red); color: #fff; text-decoration: none; font-weight: 600; padding: 8px 14px; border-radius: 8px; cursor: grab; user-select: none; }
+  .drag:active { cursor: grabbing; }
+  button { background: #26262f; color: var(--text); border: 1px solid #3c3c48; border-radius: 8px; padding: 7px 12px; font: inherit; font-size: 14px; cursor: pointer; }
+  button:hover { border-color: #777; }
+  .small { font-size: 13px; color: var(--dim); }
+  .msg { color: var(--dim); padding: 30px 0; }
+  .toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: #26262f; border: 1px solid #3c3c48; padding: 9px 14px; border-radius: 9px; opacity: 0; transition: opacity .25s; pointer-events: none; }
+  footer { color: var(--dim); font-size: 13px; margin-top: 28px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Havoc City <span>Mods</span></h1>
+  <div class="sub">Drag a mod onto your bookmarks bar once. It always loads the newest version from GitHub, so you never need to reinstall.</div>
+</header>
+<main>
+  <section class="how">
+    <div><b>1. Show your bookmarks bar</b>Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> (<kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> on Mac).</div>
+    <div><b>2. Drag a red button onto it</b>One mod, or "All mods" to get everything in one bookmark.</div>
+    <div><b>3. Open the game, click the bookmark</b>Only click it on the <a id="gameLink" href="https://gooberguy811-del.github.io/havoc-city/">Havoc City</a> page. It does nothing anywhere else.</div>
+    <div><b>Want it automatic?</b>The <a id="extLink" href="#">Chrome extension</a> loads your mods every time the game opens.</div>
+  </section>
+  <div class="bar">
+    <input id="q" type="search" placeholder="Search mods" aria-label="Search mods">
+    <span class="count" id="count"></span>
+  </div>
+  <div class="grid" id="grid"><div class="msg">Loading mods...</div></div>
+  <footer>Mods come from <a id="repoLink" href="#">the GitHub repo</a>. Each card's "View code" shows exactly what a bookmark runs.</footer>
+</main>
+<div class="toast" id="toast"></div>
+<script>
+(async () => {
+  const $ = id => document.getElementById(id);
+  const toast = t => { const el = $('toast'); el.textContent = t; el.style.opacity = 1; clearTimeout(toast.t); toast.t = setTimeout(() => { el.style.opacity = 0; }, 2200); };
+  let data;
+  try { const r = await fetch('mods.json?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) throw new Error('HTTP ' + r.status); data = await r.json(); }
+  catch (e) { $('grid').innerHTML = '<div class="msg">Could not load the mod list (mods.json).</div>'; return; }
+
+  // Work out the repo from this page's own address (user.github.io/repo/), so nothing is hardcoded.
+  const branch = data.branch || 'main';
+  let user = null, repo = null;
+  const host = location.hostname.match(/^([^.]+)\.github\.io$/i);
+  if (host) { user = host[1]; repo = location.pathname.split('/').filter(Boolean)[0] || (user + '.github.io');
+    if (data.repo && data.repo.toLowerCase() === (user + '/' + repo).toLowerCase()) [user, repo] = data.repo.split('/');   // keep the real capitalisation
+  }
+  else if (data.repo) [user, repo] = data.repo.split('/');
+  const raw = user ? 'https://raw.githubusercontent.com/' + user + '/' + repo + '/' + branch + '/' : new URL('.', location.href).href;
+  const gh = user ? 'https://github.com/' + user + '/' + repo : null;
+  if (gh) { $('repoLink').href = gh; $('extLink').href = gh + '#option-1-chrome-extension-loads-mods-automatically'; }
+  if (data.game) $('gameLink').href = data.game;
+
+  const mark = only => 'javascript:(async()=>{const B=' + JSON.stringify(raw).replace(/"/g, "'") + ';window.__HAVOC_MODS_BASE=B;' +
+    (only ? 'window.__HAVOC_MODS_ONLY=' + JSON.stringify(only).replace(/"/g, "'") + ';' : '') +
+    "const t=await(await fetch(B+'loader.js?t='+Date.now(),{cache:'no-store'})).text();const s=document.createElement('script');s.textContent=t;document.head.appendChild(s);s.remove()})()";
+
+  const mods = (data.mods || []).filter(m => /^[a-z0-9_-]+$/i.test(m.id || ''));
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  function card(m, all) {
+    const c = el('div', 'card' + (all ? ' all' : ''));
+    const th = el('div', 'thumb');
+    if (m.image) th.style.backgroundImage = 'url("' + encodeURI(m.image) + '")'; else th.textContent = all ? '★' : '▶';
+    const b = el('div', 'body'), t = el('div', 'title');
+    t.append(el('h2', null, m.name));
+    if (m.version) t.append(el('span', 'ver', 'v' + m.version));
+    if (!all && m.default === false) t.append(el('span', 'off', 'not in "All mods"'));
+    b.append(t, el('div', 'desc', m.description || ''));
+    if (m.howto) b.append(el('div', 'use', m.howto));
+    const row = el('div', 'row');
+    const a = el('a', 'drag', all ? 'All mods' : m.name);
+    a.href = mark(all ? null : m.id); a.title = 'Drag me to your bookmarks bar';
+    a.addEventListener('click', e => { e.preventDefault(); toast('Drag this button onto your bookmarks bar'); });
+    const copy = el('button', null, 'Copy');
+    copy.title = 'Copy the bookmark address, for making the bookmark by hand';
+    copy.addEventListener('click', async () => { try { await navigator.clipboard.writeText(a.href); toast('Copied. Paste it as a new bookmark\'s URL.'); } catch (e) { prompt('Copy this as the bookmark URL:', a.href); } });
+    row.append(a, copy);
+    if (!all && gh && m.file) { const v = el('a', 'small', 'View code'); v.href = gh + '/blob/' + branch + '/' + m.file; v.target = '_blank'; row.append(v); }
+    b.append(row); c.append(th, b);
+    c.dataset.search = (m.name + ' ' + (m.description || '') + ' ' + (m.tags || []).join(' ')).toLowerCase();
+    return c;
+  }
+  const grid = $('grid'); grid.textContent = '';
+  if (mods.length) grid.append(card({ name: 'All mods', description: 'Every mod that is switched on by default, in one bookmark. New mods added to the repo show up in it automatically.', howto: 'Includes: ' + (mods.filter(m => m.default !== false).map(m => m.name).join(', ') || 'nothing yet') }, true));
+  for (const m of mods) grid.append(card(m, false));
+  const filter = () => {
+    const q = $('q').value.trim().toLowerCase(); let n = 0;
+    for (const c of grid.children) { const show = !q || c.dataset.search.includes(q); c.style.display = show ? '' : 'none'; if (show && !c.classList.contains('all')) n++; }
+    $('count').textContent = n + ' mod' + (n === 1 ? '' : 's');
+  };
+  $('q').addEventListener('input', filter); filter();
+  if (!mods.length) grid.innerHTML = '<div class="msg">No mods in mods.json yet.</div>';
+})();
+</script>
+</body>
+</html>

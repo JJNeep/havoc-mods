@@ -1,7 +1,11 @@
-// Havoc City mod loader (used by the bookmarklet). Fetches mods.json from the mod repo and runs every enabled mod,
-// always the latest version on GitHub. Mods can be switched off with: localStorage['havocMods.off'] = 'mod-id,other-id'
+// Havoc City mod loader, run by the bookmarks from the mod browser (https://jjneep.github.io/havoc-mods/).
+// Reads mods.json from the repo and runs the newest code, so bookmarks never need reinstalling.
+//   window.__HAVOC_MODS_BASE  raw address of the repo (set by the bookmark)
+//   window.__HAVOC_MODS_ONLY  a mod id to load just that one; unset = every enabled mod
+// Clicking a bookmark again runs the mod again; each mod guards against loading twice (Havoc Replay opens its menu).
 (async () => {
-  const base = window.__HAVOC_MODS_BASE;
+  const base = window.__HAVOC_MODS_BASE, only = window.__HAVOC_MODS_ONLY;
+  window.__HAVOC_MODS_ONLY = null;
   const W = window.__havocMods || (window.__havocMods = { loaded: {} });
   const note = msg => {   // small corner message so you know what loaded
     const d = document.createElement('div');
@@ -10,25 +14,30 @@
     document.body.appendChild(d); setTimeout(() => { d.style.opacity = 0; }, 3500); setTimeout(() => d.remove(), 4200);
   };
   if (!base) return note('Havoc mods: no repo address set');
-  if (Object.keys(W.loaded).length) {   // clicked again: open the replay menu instead of loading twice
-    if (window.__hcr) window.__hcr.toggle(); else note('Havoc mods already loaded');
-    return;
-  }
   const bust = '?t=' + Date.now();   // skip caches so a new push is picked up straight away
   let list;
-  try { const r = await fetch(base + 'mods.json' + bust, { cache: 'no-store' }); if (!r.ok) throw new Error('HTTP ' + r.status); list = (await r.json()).mods; if (!Array.isArray(list)) throw new Error('no mods list'); }
-  catch (e) { console.error('[havoc-mods]', e); return note('Havoc mods: could not reach the mod repo'); }
+  try {
+    const r = await fetch(base + 'mods.json' + bust, { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    list = (await r.json()).mods; if (!Array.isArray(list)) throw new Error('no mods list');
+  } catch (e) { console.error('[havoc-mods]', e); return note('Havoc mods: could not reach the mod repo'); }
   const off = (localStorage.getItem('havocMods.off') || '').split(',').filter(Boolean);
-  const done = [];
-  for (const m of list) {
-    if (off.includes(m.id) || (m.default === false && !(localStorage.getItem('havocMods.on') || '').split(',').includes(m.id))) continue;
+  const on = (localStorage.getItem('havocMods.on') || '').split(',').filter(Boolean);
+  const pick = only ? list.filter(m => m.id === only) : list.filter(m => m.default === false ? on.includes(m.id) : !off.includes(m.id));
+  if (only && !pick.length) return note('Havoc mods: "' + only + '" is not in the mod list any more');
+  const fresh = [];
+  for (const m of pick) {
     try {
-      const r = await fetch(base + m.file + bust, { cache: 'no-store' }); if (!r.ok) throw new Error('HTTP ' + r.status); const code = await r.text();
+      const r = await fetch(base + m.file + bust, { cache: 'no-store' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const code = await r.text(), again = !!W.loaded[m.id];
+      W.loaded[m.id] = m.version;
       const s = document.createElement('script');
       s.textContent = code + '\n//# sourceURL=havoc-mod-' + m.id + '.js';
       document.head.appendChild(s); s.remove();
-      W.loaded[m.id] = m.version; done.push(m.name + ' ' + m.version);
-    } catch (e) { console.error('[havoc-mods] ' + m.id, e); }
+      if (!again) fresh.push(m.name + ' ' + m.version);
+    } catch (e) { console.error('[havoc-mods] ' + m.id, e); note('Havoc mods: could not load ' + m.name); }
   }
-  note(done.length ? 'Havoc mods loaded: ' + done.join(', ') : 'Havoc mods: nothing enabled');
+  if (fresh.length) note('Havoc mods loaded: ' + fresh.join(', '));
+  else if (!pick.length) note('Havoc mods: nothing enabled');
 })();
