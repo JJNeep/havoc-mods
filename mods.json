@@ -1,0 +1,12 @@
+{
+  "mods": [
+    {
+      "id": "havoc-replay",
+      "name": "Havoc Replay",
+      "version": "2.3",
+      "file": "mods/havoc-replay.js",
+      "description": "Instant replay, unlimited recording, free and orbit cameras, slow-mo, save and open replay files. Press ` in game.",
+      "default": true
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="popup.css"></head>
+<body>
+  <h1>Havoc City mods</h1>
+  <label class="lbl" for="base">Mod repo (GitHub link)</label>
+  <div class="row"><input id="base" spellcheck="false" placeholder="https://github.com/you/havoc-mods"><button id="saveBase">Save</button></div>
+  <div id="status" class="status"></div>
+  <div id="mods"></div>
+  <button id="reload" class="wide">Reload the game to apply</button>
+  <p class="foot">Mods load from GitHub each time the game opens, so new versions arrive on their own.</p>
+  <script src="shared.js"></script>
+  <script src="popup.js"></script>
+</body></html>
