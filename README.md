@@ -8,6 +8,7 @@ Mods for [Havoc City](https://gooberguy811-del.github.io/havoc-city/). Everythin
 | --- | --- |
 | **Havoc Replay** (`mods/havoc-replay.js`) | Instant replay of the last 15 s to 5 min, plus unlimited manual recording. Free cam (hold right mouse to fly), orbit and game cams, slow-mo, and saving or opening `.hcr` replay files. Press `` ` `` in game for the menu. |
 | **Havoc GPS** (`mods/havoc-gps.js`) | Sat-nav for the real Perth map. Press `/` to search suburbs, streets, shops and landmarks, or right-click the big map (`M`) to drop a pin. Routes along the real roads, keeping to one-way streets, with turn-by-turn directions, a line on the road and the minimap, an optional floating arrow and voice, and it routes you to job markers by itself. Only works on the real Perth map, not the legacy maps. |
+| **Havoc Pad** (`mods/havoc-pad.js`) | Controller support built for the PS5 DualSense: rumble from crashes, gunfire, explosions and the engine, adaptive triggers (the throttle stiffens the faster you go, each gun has its own trigger feel), the light bar (your health, police lights when you're wanted), steering that gets heavier with speed, a weapon wheel (hold L1), an action wheel (hold the touchpad) and a cursor for every menu. Xbox and other controllers get everything except the triggers and light bar. The DualSense extras need Chrome or Edge on a computer and one click on **Turn on** the first time. |
 
 ## Option 1: Chrome extension (loads mods automatically)
 

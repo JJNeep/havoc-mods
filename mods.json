@@ -34,6 +34,23 @@
         "map",
         "perth"
       ]
+    },
+    {
+      "id": "havoc-pad",
+      "name": "Havoc Pad",
+      "version": "1.0",
+      "file": "mods/havoc-pad.js",
+      "description": "Controller support built for the PS5 DualSense: rumble, adaptive triggers (the throttle stiffens with speed, guns click), the light bar, steering that gets heavier with speed, a weapon wheel, an action wheel and a cursor for every menu. Other controllers get everything but the triggers and light bar.",
+      "default": true,
+      "image": "images/havoc-pad.jpg",
+      "howto": "Plug in or pair a controller and press a button. PS5 controller: click Turn on once (Chrome or Edge on a computer). Hold L1 for weapons, hold the touchpad for everything else.",
+      "tags": [
+        "controller",
+        "gamepad",
+        "ps5",
+        "dualsense",
+        "haptics"
+      ]
     }
   ]
 }
