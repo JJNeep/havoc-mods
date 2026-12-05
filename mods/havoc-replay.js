@@ -10,14 +10,14 @@
   let instLen = +localStorage.getItem('hcr.len') || 30, recMode = 'instant', recStart = 0, clip = null, menuOpen = false, menuPaused = false, pauseVis = '';
   const $ = id => document.getElementById(id);
   const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
-  const mkSess = () => ({ scene: null, E: new Map(), BE: new Map(), ME: new Map(), LT: new Set(), frames: [] });
+  const mkSess = () => ({ scene: null, E: new Map(), BE: new Map(), ME: new Map(), LT: new Set(), frames: [], ord: [] });
   const live = mkSess();                  // what is being recorded now
   let S = live;                           // what is being played back (live, or a loaded file)
   let gcam = null, gr = null, started = false, stamp = 0;
   let rt = 0, lastS = -1, lastNow = 0, lastMain = 0, curF = 0, cur = -1;
   let replay = false, pt = 0, playing = true, scrub = false, speed = 1, loop = true, mode = 'game', uiHidden = false, weP = false, pauseTry = 0, busy = false;
   let target = null, track = false, liveFilter = '';
-  const NS = 16, NM = 9;
+  const NS = 16, NM = 9, stk = [];
   const V = () => new T.Vector3(), tmp = new Float32Array(NS), tmpM = new Float32Array(NM);
   const _p = V(), _p2 = V(), _s = V(), _q = new T.Quaternion(), _q2 = new T.Quaternion(), _m = new T.Matrix4(), ONE = new T.Vector3(1, 1, 1), UP = new T.Vector3(0, 1, 0), _e = new T.Euler(0, 0, 0, 'YXZ');
   const rc = new T.PerspectiveCamera();
@@ -65,9 +65,12 @@
   const baseOf = e => ({ s: e.s, p: e.p, g: e.g, mt: e.mt });
   function trackB(a, fr, lp) {   // any geometry buffer: building damage, debris, people, particles...
     let be = live.BE.get(a);
-    if (!be) { live.BE.set(a, { a, v: a.version, l: a.array.slice(), n: a.itemSize, st: stamp, b: null, r: 0, lp }); return; }
+    if (!be) { be = { a, v: a.version, l: a.array.slice(), n: a.itemSize, st: stamp, b: null, r: 0, lp }; live.BE.set(a, be); return be; }
+    chkB(be, fr); return be;
+  }
+  function chkB(be, fr) {
     if (be.st === stamp) return; be.st = stamp;
-    if (a.version === be.v) return; be.v = a.version;
+    const a = be.a; if (a.version === be.v) return; be.v = a.version;
     const A = a.array, L = be.l, n = be.n;
     if (A.length !== L.length) { be.l = A.slice(); return; }
     const idx = [];
@@ -80,43 +83,67 @@
   }
   function trackM(m, fr) {
     let e = live.ME.get(m);
-    if (e && e.st === stamp) return;
-    readM(m, tmpM);
-    if (!e) { live.ME.set(m, { m, s: tmpM.slice(), st: stamp, b: null, r: 0 }); return; }
-    e.st = stamp;
+    if (!e) { readM(m, tmpM); e = { m, s: tmpM.slice(), st: stamp, b: null, r: 0 }; live.ME.set(m, e); return e; }
+    chkM(e, fr); return e;
+  }
+  function chkM(e, fr) {
+    if (e.st === stamp) return; e.st = stamp;
+    readM(e.m, tmpM);
     if (!same(tmpM, e.s, NM)) { if (!e.b) e.b = e.s; e.s = tmpM.slice(); fr.m.push({ e, s: e.s }); e.r++; }
   }
-  function visit(o, fr) {
+  function visit(o, fr, slot) {
+    let e = live.ord[slot]; if (!e || e.o !== o || e.dead) { e = live.E.get(o); live.ord[slot] = e; }   // (same place in the scene as last time: no lookup)
+    // quiet for 2 s (most of a big map's buildings): every sample, only what changes in an instant (shown, hidden, moved,
+    // given another parent, geometry or material, more or fewer instances, broken); rotation, scale, colours one sample in sixteen
+    if (e && e.cold && (stamp + e.k) & 15) {
+      e.st = stamp;
+      if (o.visible === e.vis && o.parent === e.p) {
+        const p = o.position, es = e.s, f = Math.fround;
+        if (f(p.x) === es[0] && f(p.z) === es[2] && f(p.y) === es[1] && (!e.bi || (o.count === es[12] && o.instanceMatrix === e.bi))) {
+          const bl = e.bl; let ok = true;
+          for (let i = 0; i < bl.length; i++) { const be = bl[i]; if (stamp - be.st > 30) { ok = false; break; } chkB(be, fr); }
+          if (ok) return e;
+        }
+      }
+    }
     readS(o, tmp);
-    let e = live.E.get(o);
     if (!e) {
-      e = { o, s: tmp.slice(), p: o.parent, g: o.geometry, mt: o.material, st: stamp, b: null, r: 0 }; live.E.set(o, e);
+      e = { o, s: tmp.slice(), p: o.parent, g: o.geometry, mt: o.material, st: stamp, b: null, r: 0, k: (Math.random() * 240) | 0, lc: stamp, cold: false, vis: o.visible, bl: null, ml: null, isL: !!o.isLight }; live.E.set(o, e); live.ord[slot] = e;
       if (started) { e.b = { s: e.s, p: null, g: e.g, mt: e.mt }; push(fr, e); }
     } else {
       e.st = stamp;
       if (o.parent !== e.p || o.geometry !== e.g || o.material !== e.mt || !same(tmp, e.s, NS)) {
         if (!e.b) e.b = baseOf(e);
-        e.s = tmp.slice(); e.p = o.parent; e.g = o.geometry; e.mt = o.material; push(fr, e);
-      }
+        e.s = tmp.slice(); e.p = o.parent; e.g = o.geometry; e.mt = o.material; e.vis = o.visible; e.lc = stamp; e.cold = false; push(fr, e);
+      } else if (!e.cold && stamp - e.lc > 60) e.cold = true;
     }
-    if (o.isInstancedMesh) { trackB(o.instanceMatrix, fr, true); if (o.instanceColor) trackB(o.instanceColor, fr, false); }
-    const g = o.geometry;
-    if (g && g.attributes) {
-      for (const k in g.attributes) { const a = g.attributes[k]; if (a.array && !a.isInterleavedBufferAttribute) trackB(a, fr, a.usage === 35048); }
-      if (g.index) trackB(g.index, fr, false);
+    // its buffers and materials: looked up again only when they change (and once a second anyway), so big maps stay cheap
+    const g = o.geometry, at = g && g.attributes, pa = at ? at.position : null, ix = g ? g.index : null, im = o.isInstancedMesh ? o.instanceMatrix : null, ic = im ? o.instanceColor : null, ms = o.material;
+    if (e.bl && e.bg === g && e.bp === pa && e.bx === ix && e.bi === im && e.bc === ic && e.bm === ms && (stamp + e.k) % 240 !== 0) {
+      let ok = true;
+      for (let i = 0; i < e.bl.length; i++) { const be = e.bl[i]; if (stamp - be.st > 30) { ok = false; break; } chkB(be, fr); }
+      if (ok) for (let i = 0; i < e.ml.length; i++) { const me = e.ml[i]; if (stamp - me.st > 30) { ok = false; break; } chkM(me, fr); }
+      if (ok) return e;
     }
-    const ms = o.material;
-    if (ms) { if (Array.isArray(ms)) { for (const m of ms) trackM(m, fr); } else trackM(ms, fr); }
+    e.bg = g; e.bp = pa; e.bx = ix; e.bi = im; e.bc = ic; e.bm = ms; const bl = e.bl = [], ml = e.ml = [];
+    if (im) { bl.push(trackB(im, fr, true)); if (ic) bl.push(trackB(ic, fr, false)); }
+    if (at) {
+      for (const k in at) { const a = at[k]; if (a.array && !a.isInterleavedBufferAttribute) bl.push(trackB(a, fr, a.usage === 35048)); }
+      if (ix) bl.push(trackB(ix, fr, false));
+    }
+    if (ms) { if (Array.isArray(ms)) { for (const m of ms) ml.push(trackM(m, fr)); } else ml.push(trackM(ms, fr)); }
+    return e;
   }
   function camS() { gcam.matrixWorld.decompose(_p, _q, _s); return [_p.x, _p.y, _p.z, _q.x, _q.y, _q.z, _q.w, gcam.fov]; }
   function sample() {
     stamp++;
     const fr = { t: rt, c: camS(), cf: gr ? gr.domElement.style.filter || '' : '', o: [], b: [], m: [] };   // cf: the game's screen filter (Wasted grey, slow-mo)
-    live.scene.traverse(o => {
-      if (o === live.scene) return;
-      visit(o, fr);
-      if (o.isLight && o.target && o.target.isObject3D && !o.target.parent) { visit(o.target, fr); live.LT.add(o.target); }
-    });
+    const st = stk; st.length = 0; let n = 0; const c0 = live.scene.children; for (let i = c0.length - 1; i >= 0; i--) st.push(c0[i]);
+    while (st.length) {   // (the same order as scene.traverse, without a call per object)
+      const o = st.pop(), e = visit(o, fr, n++);
+      if (e.isL && o.target && o.target.isObject3D && !o.target.parent) { visit(o.target, fr, n++); live.LT.add(o.target); }
+      const ch = o.children; for (let i = ch.length - 1; i >= 0; i--) st.push(ch[i]);
+    }
     for (const e of live.E.values()) if (e.st !== stamp && e.o.parent !== e.p) { if (!e.b) e.b = baseOf(e); e.p = e.o.parent; push(fr, e); }
     fr.sz = fr.o.length * 180 + fr.m.length * 140; for (const d of fr.b) fr.sz += d.i.byteLength + d.d.byteLength + 150;
     if (started) { live.frames.push(fr); live.bytes = (live.bytes || 0) + fr.sz; }
@@ -124,12 +151,12 @@
   }
   function fold() {
     const f = live.frames.shift(); live.bytes -= f.sz || 0;
-    for (const d of f.o) { const e = d.e; e.b = { s: d.s, p: d.p, g: d.g, mt: d.mt }; if (--e.r === 0) { e.b = null; if (!e.p) live.E.delete(e.o); } }
+    for (const d of f.o) { const e = d.e; e.b = { s: d.s, p: d.p, g: d.g, mt: d.mt }; if (--e.r === 0) { e.b = null; if (!e.p) { live.E.delete(e.o); e.dead = true; } } }
     for (const d of f.b) { const be = d.e; if (be.b) applyBD(be.b, d, be.n); if (--be.r === 0) be.b = null; }
     for (const d of f.m) { const e = d.e; e.b = d.s; if (--e.r === 0) e.b = null; }
   }
   function sweep() {
-    for (const [o, e] of live.E) if (!e.r && stamp - e.st > 60) { live.E.delete(o); live.LT.delete(o); }
+    for (const [o, e] of live.E) if (!e.r && stamp - e.st > 60) { live.E.delete(o); live.LT.delete(o); e.dead = true; }
     for (const [a, b] of live.BE) if (!b.r && stamp - b.st > 60) live.BE.delete(a);
     for (const [m, e] of live.ME) if (!e.r && stamp - e.st > 60) live.ME.delete(m);
   }
@@ -696,7 +723,9 @@
     else if (mode === 'free' && rmb) { fc.spd = clamp(fc.spd * Math.exp(-e.deltaY * 0.0015), 1, 300); toast('Fly speed ' + fc.spd.toFixed(1)); }
     else if (mode === 'free') fc.fov = clamp(fc.fov * Math.exp(e.deltaY * 0.0008), 10, 110);
   }, { capture: true, passive: false });
+  const typing = t => !!t && (t.tagName === 'TEXTAREA' || t.isContentEditable || (t.tagName === 'INPUT' && /^(text|search|email|url|tel|password|number)$/i.test(t.type || 'text')));
   addEventListener('keydown', e => {
+    if (typing(e.target)) return;   // typing in chat or another mod's search box
     if (e.code === 'Backquote') { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) { if (e.shiftKey) fileEl.click(); else toggle(); } return; }
     if (menuOpen) {
       e.preventDefault(); e.stopImmediatePropagation(); if (e.repeat) return;

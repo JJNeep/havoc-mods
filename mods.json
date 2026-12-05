@@ -6,7 +6,7 @@
     {
       "id": "havoc-replay",
       "name": "Havoc Replay",
-      "version": "2.3",
+      "version": "2.4",
       "file": "mods/havoc-replay.js",
       "description": "Instant replay, unlimited recording, free and orbit cameras, slow-mo, save and open replay files. Press ` in game.",
       "default": true,
@@ -17,6 +17,22 @@
         "camera",
         "recording",
         "content creation"
+      ]
+    },
+    {
+      "id": "havoc-gps",
+      "name": "Havoc GPS",
+      "version": "1.0",
+      "file": "mods/havoc-gps.js",
+      "description": "Sat-nav for the real Perth map: search suburbs, streets, shops and landmarks, or right-click the big map. Routes on the real roads (one-way streets too) with turn-by-turn directions, a line on the road and the minimap, and it routes you to job markers on its own.",
+      "default": true,
+      "image": "images/havoc-gps.jpg",
+      "howto": "In game press / to search. Right-click the big map (M) to drop a pin. Click the directions panel to change or clear the route.",
+      "tags": [
+        "gps",
+        "navigation",
+        "map",
+        "perth"
       ]
     }
   ]

@@ -7,6 +7,7 @@ Mods for [Havoc City](https://gooberguy811-del.github.io/havoc-city/). Everythin
 | Mod | What it does |
 | --- | --- |
 | **Havoc Replay** (`mods/havoc-replay.js`) | Instant replay of the last 15 s to 5 min, plus unlimited manual recording. Free cam (hold right mouse to fly), orbit and game cams, slow-mo, and saving or opening `.hcr` replay files. Press `` ` `` in game for the menu. |
+| **Havoc GPS** (`mods/havoc-gps.js`) | Sat-nav for the real Perth map. Press `/` to search suburbs, streets, shops and landmarks, or right-click the big map (`M`) to drop a pin. Routes along the real roads, keeping to one-way streets, with turn-by-turn directions, a line on the road and the minimap, an optional floating arrow and voice, and it routes you to job markers by itself. Only works on the real Perth map, not the legacy maps. |
 
 ## Option 1: Chrome extension (loads mods automatically)
 
