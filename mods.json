@@ -38,7 +38,7 @@
     {
       "id": "havoc-pad",
       "name": "Havoc Pad",
-      "version": "1.0",
+      "version": "1.1",
       "file": "mods/havoc-pad.js",
       "description": "Controller support built for the PS5 DualSense: rumble, adaptive triggers (the throttle stiffens with speed, guns click), the light bar, steering that gets heavier with speed, a weapon wheel, an action wheel and a cursor for every menu. Other controllers get everything but the triggers and light bar.",
       "default": true,

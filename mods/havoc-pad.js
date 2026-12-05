@@ -27,16 +27,20 @@
   const realGet = navigator.getGamepads ? navigator.getGamepads.bind(navigator) : () => [];
   const isDSid = id => /054c/i.test(id) && /0ce6|0df2/i.test(id) || /dualsense/i.test(id);
 
-  const DS = { dev: null, bt: false, simple: false, v2: true, seq: 0, last: 0, axes: [0, 0, 0, 0], b: new Float32Array(NB), hit: new Uint8Array(NB), busy: false, dirty: true, lastSend: 0, sent: null,
+  const DS = { dev: null, bt: false, simple: false, nIn: 0, lastId: 0, lastLen: 0, feat: '', v2: true, seq: 0, last: 0, axes: [0, 0, 0, 0], b: new Float32Array(NB), hit: new Uint8Array(NB), busy: false, dirty: true, lastSend: 0, sent: null,
     big: 0, small: 0, R: null, L: null, rgb: [0, 0, 0], leds: 0, setup: false, err: '' };
   const isDS = d => d && d.vendorId === 0x054c && (d.productId === 0x0ce6 || d.productId === 0x0df2);
   const axis = v => { const a = (v - 128) / 127; return Math.abs(a) < 0.02 ? 0 : clamp(a, -1, 1); };
   function hat(h, b) { b[12] = h === 7 || h === 0 || h === 1 ? 1 : 0; b[13] = h >= 3 && h <= 5 ? 1 : 0; b[14] = h >= 5 && h <= 7 ? 1 : 0; b[15] = h >= 1 && h <= 3 ? 1 : 0; }
   function dsInput(e) {
     const d = e.data, id = e.reportId, b = DS.b, A = DS.axes; let o, b0, b1, b2, l2, r2;
-    if (id === 0x01 && d.byteLength >= 63) { o = 0; }                 // USB
-    else if (id === 0x31 && d.byteLength >= 76) { o = 1; }            // Bluetooth, full reports
-    else if (id === 0x01 && d.byteLength >= 9) {                      // Bluetooth before it switches to full reports
+    DS.nIn++; DS.lastId = id; DS.lastLen = d.byteLength;
+    if (id === 0x31 && !DS.bt) DS.bt = true;   // only Bluetooth sends these
+    // which report it is goes by the connection, not the length: Chrome on Windows pads every report
+    // to the longest one, so over Bluetooth the short report arrives as long as a USB one
+    if (!DS.bt && id === 0x01 && d.byteLength >= 10) { o = 0; }      // USB
+    else if (DS.bt && id === 0x31 && d.byteLength >= 11) { o = 1; }   // Bluetooth, full reports
+    else if (DS.bt && id === 0x01 && d.byteLength >= 9) {             // Bluetooth, the basic report (before it switches, or if it never does)
       DS.simple = true;
       A[0] = axis(d.getUint8(0)); A[1] = axis(d.getUint8(1)); A[2] = axis(d.getUint8(2)); A[3] = axis(d.getUint8(3));
       const f = d.getUint8(4), m = d.getUint8(5), p = d.getUint8(6);
@@ -66,7 +70,7 @@
       DS.dev = dev; DS.err = ''; DS.sent = null; DS.dirty = true; DS.setup = false;
       dev.addEventListener('inputreport', dsInput);
       // reading the calibration report switches a Bluetooth DualSense to full reports (as the Linux driver does)
-      try { await dev.receiveFeatureReport(0x05); } catch (e) { }
+      try { await dev.receiveFeatureReport(0x05); DS.feat = 'full reports asked for'; } catch (e) { DS.feat = 'calibration read failed: ' + (e && e.message || e); }
       // firmware 2.21 and later rumble a different way (Linux driver: use_vibration_v2)
       try { const f = await dev.receiveFeatureReport(0x20); const o = f.getUint8(0) === 0x20 ? 44 : 43; if (f.byteLength > o + 1) { const v = f.getUint16(o, true); DS.v2 = v >= 0x0215; } } catch (e) { }
       status(); toast(`PS5 controller connected (${DS.bt ? 'Bluetooth' : 'USB'}): rumble, adaptive triggers and the light bar are on`);
@@ -599,7 +603,8 @@
 #hpad button.hp-2{color:#eef1f5;background:#2a303d}
 #hpad .hp-panel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(560px,94vw);max-height:90vh;overflow:auto;background:rgba(14,16,21,.97);border-radius:12px;box-shadow:0 18px 50px rgba(0,0,0,.6),inset 0 0 0 1px rgba(255,255,255,.07);pointer-events:auto;padding:18px 20px}
 #hpad h2{margin:0 0 2px;font:400 26px var(--display,'Anton',Impact,sans-serif);letter-spacing:.02em}
-#hpad .hp-st{font-size:14px;color:#8e97a8;margin-bottom:12px}
+#hpad .hp-st{font-size:14px;color:#8e97a8;margin-bottom:6px}
+#hpad .hp-diag{font:12px/1.45 ui-monospace,Consolas,monospace;color:#cfd6e0;background:#1b1f29;border-radius:6px;padding:7px 9px;margin-bottom:12px;white-space:pre-wrap}
 #hpad .hp-row{display:flex;align-items:center;gap:12px;padding:8px 0;border-top:1px solid #242a36;font-size:15px}
 #hpad .hp-row span{flex:1}
 #hpad .hp-row small{display:block;color:#8e97a8;font-size:12.5px}
@@ -638,7 +643,7 @@ kbd.hp-g{font-family:inherit}
 <div><h3>Driving</h3><div><b>R2 / L2</b>Throttle / brake</div><div><b>L stick</b>Steer</div><div><b>✕</b>Handbrake</div><div><b>○</b>Nitro</div><div><b>□</b>Horn</div><div><b>△</b>Get out</div><div><b>R1</b>Shoot</div><div><b>L3</b>Thrusters</div></div>
 <div><h3>On foot</h3><div><b>R2 or R1</b>Shoot / punch</div><div><b>L2</b>Grappling hook</div><div><b>✕</b>Jump, parachute</div><div><b>○</b>Sprint</div><div><b>□</b>Punch</div><div><b>△</b>Get in</div><div><b>R3</b>Camera</div></div>
 <div><h3>Anywhere</h3><div><b>L1</b>Tap: next weapon<br>Hold: weapon wheel</div><div><b>Touchpad</b>Tap: backpack<br>Hold: action wheel</div><div><b>D-pad</b>▲ map ▼ medkit ◀ reload ▶ lock</div><div><b>Menus</b>L stick cursor, ✕ click, □ right-click, ○ back</div></div></div>`;
-    ui.panel.innerHTML = `<h2>Controller</h2><div class="hp-st"></div>
+    ui.panel.innerHTML = `<h2>Controller</h2><div class="hp-st"></div><div class="hp-diag"></div>
 <div class="hp-row"><span>Rumble<small>How hard it shakes</small></span><input type="range" min="0" max="100" step="10" data-k="rumble"></div>
 <div class="hp-row"><span>Steering weight<small>How much harder it is to turn at speed (0: the stick as it is)</small></span><input type="range" min="0" max="100" step="10" data-k="steer"></div>
 <div class="hp-row"><span>Adaptive triggers<small>PS5 controller: the throttle stiffens with speed, guns click</small></span><input type="checkbox" data-k="triggers"></div>
@@ -651,10 +656,21 @@ ${KEYS_HTML}
     ui.panel.querySelector('[data-a=close]').onclick = closePanel;
     ui.panel.querySelector('[data-a=test]').onclick = () => { kick(1, 0.2, 300); setTimeout(() => kick(0.1, 1, 300), 380); };
     const cb = ui.panel.querySelector('[data-a=connect]'); if (cb) cb.onclick = () => connectDS().then(status);
-    status(); ui.panel.hidden = false; S.scan = 0;
+    status(); ui.panel.hidden = false; S.scan = 0; diag();
     if (document.pointerLockElement) document.exitPointerLock();
   }
   function closePanel() { ui.panel.hidden = true; S.scan = 0; }
+  const BN = ['✕', '○', '□', '△', 'L1', 'R1', 'L2', 'R2', 'Create', 'Options', 'L3', 'R3', '▲', '▼', '◀', '▶', 'PS', 'Touchpad'];
+  function diag() {   // what it's reading and what the game gets, live, for when something's off
+    const el = ui.panel.querySelector('.hp-diag'); if (!el || ui.panel.hidden) return;
+    const f = v => (v >= 0 ? ' ' : '') + v.toFixed(2), on = [];
+    for (let i = 0; i < NB; i++) if (RAW.b[i] > 0.1) on.push(BN[i] + (i === 6 || i === 7 ? ' ' + RAW.b[i].toFixed(2) : ''));
+    const src = RAW.src === 'ds' ? `PS5 controller, ${DS.bt ? 'Bluetooth' : 'USB'}, ${DS.simple ? 'basic' : 'full'} reports` : RAW.ok ? RAW.name + ' (through the browser)' : 'nothing';
+    el.textContent = `Reading:   ${src}` + (DS.dev ? `\nReports:   ${DS.nIn} so far, last 0x${DS.lastId.toString(16).padStart(2, '0')} (${DS.lastLen} bytes)${DS.feat ? ', ' + DS.feat : ''}` : '') +
+      `\nPressed:   ${on.join('  ') || '(nothing)'}\nSticks:    L${f(RAW.axes[0])}${f(RAW.axes[1])}   R${f(RAW.axes[2])}${f(RAW.axes[3])}` +
+      `\nGame gets: steer${f(OUT.axes[0])}  throttle ${OUT.buttons[7].value.toFixed(2)}  brake ${OUT.buttons[6].value.toFixed(2)}   (${S.mode === 'menu' ? 'menu: the left stick is a mouse' : S.mode})`;
+    setTimeout(diag, 200);
+  }
   addEventListener('keydown', e => { if (!ui.panel.hidden && e.code === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); closePanel(); } }, true);
 
   // the game's prompts ("F Get in") with the controller's buttons instead, while you're on the controller
