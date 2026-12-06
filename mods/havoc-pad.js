@@ -1,20 +1,24 @@
 // Havoc Pad: controller support for Havoc City, made for the PS5 DualSense.
 // Rumble, adaptive triggers (the throttle stiffens the faster you go, guns click), the light bar, steering that gets heavier
 // with speed, a weapon wheel (hold L1), an action wheel with sub-wheels (hold the touchpad), both pausing the game while
-// you pick, the touchpad as a trackpad on the map, and a cursor for every menu. Other controllers (Xbox and the like) get
-// everything except the triggers, the light bar and the trackpad.
+// you pick, the touchpad as a trackpad on the map, the game's sound on the controller's speaker (USB), and a cursor for
+// every menu. Other controllers (Xbox and the like) get everything except the triggers, the light bar, the trackpad and the
+// speaker.
 // The DualSense extras need Chrome or Edge on a computer, and one click on "Turn on" the first time (the browser asks
 // which controller to use). The game itself never knows: it just sees a better-behaved gamepad.
 (() => {
   'use strict';
-  const V = 2;
+  const V = 3;
   if (window.__hpad) { if (window.__hpad.v === V) window.__hpad.settings(); else alert('An older Havoc Pad is still running on this page. Refresh the page, then load it again.'); return; }
   const clamp = (v, a, b) => v < a ? a : v > b ? b : v, lerp = (a, b, t) => a + (b - a) * t, TAU = Math.PI * 2;
   const now = () => performance.now();
-  const cfg = Object.assign({ rumble: 0.8, steer: 0.6, triggers: true, light: true, glyphs: true, helped: false },
+  const cfg = Object.assign({ rumble: 0.8, steer: 0.6, triggers: true, light: true, glyphs: true, helped: false, snd: 'off', sndVol: 0.7 },
     (() => { try { return JSON.parse(localStorage.getItem('hpad.cfg')) || {}; } catch (e) { return {}; } })());
   const saveCfg = () => { try { localStorage.setItem('hpad.cfg', JSON.stringify(cfg)); } catch (e) { } };
   const $ = id => document.getElementById(id);
+  // the controller's speaker: where the game's sound is copied from, the second output aimed at the controller, and
+  // what's been asked of the controller itself (hw: reports still to carry the speaker set-up; hp: headphones in its jack)
+  const SND = { src: null, seen: new WeakMap(), tap: null, msd: null, out: null, an: null, sink: '', label: '', gameMuted: false, status: '', busy: false, hp: false, hw: 0 };
   const shown = el => !!el && !el.hidden && el.getClientRects().length > 0;   // (works for fixed-position panels too)
 
   // =====================================================================
@@ -65,6 +69,8 @@
       TP.on = true; TP.id = fid; TP.x = x; TP.y = y;
     } else TP.on = false;
     TP.ok = true;
+    // headphones in the controller's jack (status byte 53, bit 0): the sound follows them
+    const hp = !!(d.getUint8(o + 53) & 1); if (hp !== SND.hp) { SND.hp = hp; if (SND.out && !DS.bt) SND.hw = 3; }
     latch(); DS.last = now();
   }
   function latch() { for (let i = 0; i < NB; i++) if (DS.b[i] > 0.5) DS.hit[i] = 1; }   // a quick tap between two frames still counts
@@ -131,6 +137,10 @@
     c[38] = DS.v2 ? 0x04 : 0;                          // newer firmware: rumble flag lives here
     if (!DS.setup) { c[1] &= ~0x04; c[38] |= 0x02; c[41] = 0x02; }   // first report: fade out the blue start-up light (as the Linux driver does), colours after
     c[43] = DS.leds; c[44] = DS.rgb[0]; c[45] = DS.rgb[1]; c[46] = DS.rgb[2];
+    if (SND.hw > 0) {   // sound to the speaker, or to headphones if they're plugged into the controller (as the Linux driver does it)
+      c[0] |= 0x80; c[7] = SND.hp ? 0x00 : 0x30;         // audio path: 0 = headphones left/right, 3 = speaker (it plays the right channel)
+      if (!SND.hp) { c[0] |= 0x20; c[5] = 0x64; c[1] |= 0x80; c[37] = 0x02; }   // speaker volume at its top (0x64), preamp +6 dB
+    }
     return c;
   }
   function outLen(id, def) {   // the report's length as the controller describes it
@@ -148,12 +158,12 @@
   }
   function dsFlush(force) {
     if (!DS.dev || !DS.dev.opened || DS.busy) return;
-    const key = [DS.big, DS.small, DS.leds, ...DS.rgb, ...(DS.R || []), ...(DS.L || [])].join(',');
+    const key = [DS.big, DS.small, DS.leds, ...DS.rgb, ...(DS.R || []), ...(DS.L || []), SND.hw, SND.hp].join(','), hw = SND.hw > 0;
     const t = now(), stale = t - DS.lastSend > ((DS.big || DS.small) ? 400 : 2000);
     if (!force && key === DS.sent && !stale) return;
     if (!force && t - DS.lastSend < (DS.bt ? 22 : 12)) return;
     const { id, d } = dsReport(); DS.busy = true; DS.lastSend = t; DS.sent = key;
-    DS.dev.sendReport(id, d).then(() => { DS.busy = false; DS.setup = true; }, e => { DS.busy = false; DS.err = String(e && e.message || e); });
+    DS.dev.sendReport(id, d).then(() => { DS.busy = false; DS.setup = true; if (hw && SND.hw > 0) SND.hw--; }, e => { DS.busy = false; DS.err = String(e && e.message || e); });
   }
   function dsReset() { DS.big = DS.small = 0; DS.R = TRIG.off(); DS.L = TRIG.off(); DS.busy = false; dsFlush(true); }
   addEventListener('pagehide', dsReset); document.addEventListener('visibilitychange', () => { if (document.hidden) dsReset(); });
@@ -673,6 +683,93 @@
   }
 
   // =====================================================================
+  //  GAME SOUND THROUGH THE CONTROLLER: its speaker, or headphones plugged into it. A USB cable only: Windows
+  //  has no controller sound over Bluetooth. The game's sound is copied into a second output aimed at the
+  //  controller, in mono (the speaker plays one channel). Chrome only lists other speakers to a page that may use
+  //  a microphone, so it asks for that once; the microphone is let go straight away, nothing is recorded.
+  // =====================================================================
+  // finding the game's sound: its last node before the speakers if we're here first, else the gain every sound feeds
+  (function hookAudio() {
+    if (!window.AudioNode) return;
+    const P = AudioNode.prototype, orig = P.connect; if (orig.__hpad) return;
+    const wrapped = function (dst) {
+      const r = orig.apply(this, arguments);
+      try {
+        if (!SND.src && dst instanceof AudioNode && this.context !== (SND.out || {})) {
+          if (dst instanceof AudioDestinationNode) adopt(this);
+          else if (dst instanceof GainNode) { const n = (SND.seen.get(dst) || 0) + 1; SND.seen.set(dst, n); if (n >= 3) adopt(dst); }
+        }
+      } catch (e) { }
+      return r;
+    };
+    wrapped.__hpad = true; P.connect = wrapped;
+  })();
+  function adopt(node) { SND.src = node; SND.seen = new WeakMap(); if (cfg.snd !== 'off') sndStart(false); }
+  const sndSay = t => { SND.status = t; const el = ui.panel && ui.panel.querySelector('.hp-sndst'); if (el) el.textContent = t; };
+  async function findSpeaker(ask) {
+    const md = navigator.mediaDevices; if (!md || !md.enumerateDevices) { sndSay('This browser can\'t pick a speaker'); return null; }
+    let outs = (await md.enumerateDevices()).filter(d => d.kind === 'audiooutput');
+    if (!outs.some(d => d.label)) {   // Chrome shows other speakers only once the page may use a microphone
+      if (!ask) { sndSay('Turn it on in Controller settings (Chrome needs to ask you something first)'); return null; }
+      sndSay('Chrome is asking about your microphone: that\'s how it lets a page choose a speaker. Nothing gets recorded.');
+      try { const st = await md.getUserMedia({ audio: true }); st.getTracks().forEach(t => t.stop()); }
+      catch (e) { sndSay('Chrome won\'t show the controller\'s speaker without that. Allow the microphone with the icon at the left of the address bar, then pick again.'); return null; }
+      outs = (await md.enumerateDevices()).filter(d => d.kind === 'audiooutput');
+    }
+    const ds = outs.filter(d => /dualsense|wireless controller/i.test(d.label));
+    const pick = ds.find(d => !/^(default|communications)$/.test(d.deviceId)) || ds[0];
+    if (!pick) { sndSay(DS.dev && DS.bt ? 'Plug the controller in with a USB cable: Windows has no controller sound over Bluetooth' : 'Can\'t find the controller\'s speaker. Plug it in with a USB cable, and check it isn\'t switched off in Windows\' sound settings'); return null; }
+    SND.label = pick.label.replace(/^(Default|Communications) - /, ''); return pick.deviceId;
+  }
+  async function sndStart(ask) {
+    if (cfg.snd === 'off') return sndStop();
+    if (SND.busy) return; SND.busy = true;
+    try {
+      if (!window.AudioContext || !('setSinkId' in AudioContext.prototype)) { sndSay('Needs Chrome or Edge 110 or newer'); return; }
+      const id = await findSpeaker(ask);
+      if (id == null) { sndUnroute(); return; }
+      if (!SND.src) { sndSay('Ready: waiting for the game\'s first sound'); return; }
+      const g = SND.src.context;
+      if (!SND.tap) {   // the copy: mono, then a limiter so a pile-up of explosions doesn't crackle
+        const tap = SND.tap = g.createGain(); tap.channelCount = 1; tap.channelCountMode = 'explicit'; tap.channelInterpretation = 'speakers';
+        const lim = g.createDynamicsCompressor(); lim.threshold.value = -6; lim.knee.value = 6; lim.ratio.value = 12; lim.attack.value = 0.003; lim.release.value = 0.2;
+        SND.msd = g.createMediaStreamDestination(); SND.src.connect(tap); tap.connect(lim); lim.connect(SND.msd);
+      }
+      SND.tap.gain.value = cfg.sndVol;
+      if (!SND.out) {
+        const out = SND.out = new AudioContext({ latencyHint: 'interactive' });
+        SND.an = out.createAnalyser(); SND.an.fftSize = 512;
+        out.createMediaStreamSource(SND.msd.stream).connect(SND.an); SND.an.connect(out.destination);   // (an analyser passes the sound through)
+      }
+      if (SND.sink !== id) { await SND.out.setSinkId(id); SND.sink = id; }
+      if (SND.out.state !== 'running') SND.out.resume().catch(() => { });
+      // only on the controller: the game's own output goes quiet (still running, feeding the controller)
+      const mute = cfg.snd === 'only';
+      if (mute !== SND.gameMuted) { await g.setSinkId(mute ? { type: 'none' } : ''); SND.gameMuted = mute; }
+      if (DS.dev && !DS.bt) SND.hw = 3;
+      sndSay((cfg.snd === 'only' ? 'Only on ' : 'Also on ') + SND.label + (SND.hp ? ' (its headphones)' : ''));
+    } catch (e) { sndSay('Couldn\'t switch the sound: ' + (e && e.message || e)); }
+    finally { SND.busy = false; }
+  }
+  function sndUnroute() {   // the copy stops, the game's own sound comes back
+    if (SND.tap) { try { SND.src.disconnect(SND.tap); } catch (e) { } SND.tap = null; SND.msd = null; }
+    if (SND.out) { SND.out.close().catch(() => { }); SND.out = null; SND.an = null; SND.sink = ''; }
+    if (SND.gameMuted && SND.src) {   // (the default output, by its empty name or by its id)
+      const g = SND.src.context; SND.gameMuted = false;
+      g.setSinkId('').catch(() => g.setSinkId('default')).catch(() => sndSay('Couldn\'t give the game its sound back: reload the page'));
+    }
+  }
+  function sndStop() { sndUnroute(); sndSay('Off'); }
+  function sndLevel() {   // how loud the copy is right now (0 to 1), for the settings panel and tests
+    if (!SND.an) return 0; const a = new Float32Array(SND.an.fftSize); SND.an.getFloatTimeDomainData(a);
+    let m = 0; for (const v of a) m = Math.max(m, Math.abs(v)); return m;
+  }
+  // plugged in, unplugged, switched over: look again
+  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', () => { if (cfg.snd !== 'off') setTimeout(() => sndStart(false), 400); });
+  // a second output can start out waiting for a click or a key: the next one gets it going
+  for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, e => { if (e.isTrusted && SND.out && SND.out.state !== 'running') SND.out.resume().catch(() => { }); }, true);
+
+  // =====================================================================
   //  UI: the wheel, the cursor, toasts, the settings panel, button hints
   // =====================================================================
   const css = `
@@ -693,6 +790,11 @@
 #hpad .hp-lab{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:108px;text-align:center}
 #hpad .hp-lab b{display:block;font-size:15px;line-height:1.15}
 #hpad .hp-lab small{display:block;font-size:12px;color:#8e97a8;margin-top:2px}
+#hpad .hp-row .hp-pick{display:flex;flex:none;border-radius:8px;overflow:hidden;border:1px solid #3a4150}
+#hpad .hp-row .hp-pick button{border:0;border-radius:0;background:transparent;color:#cfd6e0;padding:6px 13px;font:600 14px var(--ui,'Barlow Semi Condensed',system-ui,sans-serif);cursor:pointer;margin:0;box-shadow:none}
+#hpad .hp-row .hp-pick button+button{border-left:1px solid #3a4150}
+#hpad .hp-row .hp-pick button.on{background:#ffb21e;color:#16130b}
+#hpad .hp-sndst{font-size:12px;color:#8e97a8;margin:-2px 0 10px;min-height:15px}
 #hpad .hp-shade{position:absolute;inset:0;background:radial-gradient(circle at 50% 50%,rgba(8,9,12,.55),rgba(8,9,12,.25) 60%)}
 #hpad .hp-crumb{position:absolute;left:50%;top:-12px;transform:translateX(-50%);white-space:nowrap;font-size:13px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#cfd6e0;text-shadow:0 1px 3px #000;display:flex;gap:10px;align-items:center}
 #hpad .hp-crumb span{font-size:11px;letter-spacing:.08em;color:#16130b;background:#cfd6e0;border-radius:4px;padding:1px 6px;text-shadow:none}
@@ -754,9 +856,15 @@ kbd.hp-g{font-family:inherit}
 <div class="hp-row"><span>Adaptive triggers<small>PS5 controller: the throttle stiffens with speed, guns click</small></span><input type="checkbox" data-k="triggers"></div>
 <div class="hp-row"><span>Light bar<small>PS5 controller: your health, police lights when wanted</small></span><input type="checkbox" data-k="light"></div>
 <div class="hp-row"><span>Button hints<small>Show controller buttons in the game's prompts</small></span><input type="checkbox" data-k="glyphs"></div>
+<div class="hp-row"><span>Game sound on the controller<small>Its speaker, or headphones plugged into it. Both: the computer too. PS5 controller on a USB cable</small></span><span class="hp-pick">${[['off', 'Off'], ['both', 'Both'], ['only', 'Only']].map(([v, t]) => `<button data-snd="${v}">${t}</button>`).join('')}</span></div>
+<div class="hp-row"><span>Controller volume<small>How loud the game is on the controller</small></span><input type="range" min="0" max="100" step="5" data-k="sndVol"></div>
+<div class="hp-sndst"></div>
 ${KEYS_HTML}
 <div class="hp-foot">${navigator.hid ? `<button class="hp-2" data-a="connect">${DS.dev ? 'Reconnect PS5 controller' : 'Turn on PS5 extras'}</button>` : ''}<button class="hp-2" data-a="test">Test rumble</button><button data-a="close">Done</button></div>`;
-    for (const r of ui.panel.querySelectorAll('input[type=range]')) { r.value = Math.round(cfg[r.dataset.k] * 100); r.oninput = () => { cfg[r.dataset.k] = r.value / 100; saveCfg(); }; }
+    for (const r of ui.panel.querySelectorAll('input[type=range]')) { r.value = Math.round(cfg[r.dataset.k] * 100); r.oninput = () => { cfg[r.dataset.k] = r.value / 100; saveCfg(); if (r.dataset.k === 'sndVol' && SND.tap) SND.tap.gain.value = cfg.sndVol; }; }
+    const picks = ui.panel.querySelectorAll('[data-snd]'), mark = () => picks.forEach(b => b.classList.toggle('on', b.dataset.snd === cfg.snd));
+    picks.forEach(b => b.onclick = () => { cfg.snd = b.dataset.snd; saveCfg(); mark(); sndStart(true); }); mark();
+    sndSay(SND.status || (cfg.snd === 'off' ? 'Off' : 'Starting...'));
     for (const c of ui.panel.querySelectorAll('input[type=checkbox]')) { c.checked = !!cfg[c.dataset.k]; c.onchange = () => { cfg[c.dataset.k] = c.checked; saveCfg(); if (c.dataset.k === 'glyphs') glyphs(); }; }
     ui.panel.querySelector('[data-a=close]').onclick = closePanel;
     ui.panel.querySelector('[data-a=test]').onclick = () => { kick(1, 0.2, 300); setTimeout(() => kick(0.1, 1, 300), 380); };
@@ -773,6 +881,7 @@ ${KEYS_HTML}
     const src = RAW.src === 'ds' ? `PS5 controller, ${DS.bt ? 'Bluetooth' : 'USB'}, ${DS.simple ? 'basic' : 'full'} reports` : RAW.ok ? RAW.name + ' (through the browser)' : 'nothing';
     el.textContent = `Reading:   ${src}` + (DS.dev ? `\nReports:   ${DS.nIn} so far, last 0x${DS.lastId.toString(16).padStart(2, '0')} (${DS.lastLen} bytes)${DS.feat ? ', ' + DS.feat : ''}` : '') +
       (RAW.src === 'ds' ? `\nTouchpad:  ${!TP.ok ? 'no finger data in basic reports' : TP.on ? `finger at ${TP.x}, ${TP.y}` : 'no finger'}` : '') +
+      (cfg.snd !== 'off' ? `\nSound:     ${SND.status}${SND.out ? `, level ${sndLevel().toFixed(2)}` : ''}` : '') +
       `\nPressed:   ${on.join('  ') || '(nothing)'}\nSticks:    L${f(RAW.axes[0])}${f(RAW.axes[1])}   R${f(RAW.axes[2])}${f(RAW.axes[3])}` +
       `\nGame gets: steer${f(OUT.axes[0])}  throttle ${OUT.buttons[7].value.toFixed(2)}  brake ${OUT.buttons[6].value.toFixed(2)}   (${S.mode === 'menu' ? 'menu: the left stick is a mouse' : S.mode})`;
     setTimeout(diag, 200);
@@ -815,6 +924,7 @@ ${KEYS_HTML}
   window.__hpad = {
     v: V, settings: openPanel, connect: connectDS, trig: TRIG,
     stats: () => ({ live, src: RAW.src, name: RAW.name, mode: S.mode, overlay: S.overlay && S.overlay.k, kmh: S.kmh, hp: S.hp, wpn: S.wpn, mag: S.mag, stars: S.stars, wheel: WH.open, sel: WH.sel, items: WH.items.map(i => i.label), level: WH.title, paused: WH.paused, touch: { ok: TP.ok, on: TP.on },
+      snd: { mode: cfg.snd, vol: cfg.sndVol, src: !!SND.src, sink: SND.sink, label: SND.label, status: SND.status, out: SND.out ? SND.out.state : null, level: sndLevel(), gameMuted: SND.gameMuted, mono: SND.tap ? SND.tap.channelCount : 0, gain: SND.tap ? SND.tap.gain.value : null, hp: SND.hp, hw: SND.hw },
       cursor: CU.on ? [Math.round(CU.x), Math.round(CU.y)] : null, steer: OUT.axes[0], held: [...held.keys()], ds: DS.dev ? { bt: DS.bt, v2: DS.v2, big: DS.big, small: DS.small, R: DS.R, L: DS.L, rgb: DS.rgb, leds: DS.leds, simple: DS.simple, err: DS.err } : null, cfg: Object.assign({}, cfg) }),
     _out: OUT, _ds: DS, _report: dsReport
   };

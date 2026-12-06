@@ -38,12 +38,12 @@
     {
       "id": "havoc-pad",
       "name": "Havoc Pad",
-      "version": "1.2",
+      "version": "1.3",
       "file": "mods/havoc-pad.js",
-      "description": "Controller support built for the PS5 DualSense: rumble, adaptive triggers (the throttle stiffens with speed, guns click), the light bar, steering that gets heavier with speed, wheels that pause the game while you pick (weapons on L1, everything else on the touchpad, in groups), and the touchpad as a trackpad on the map. Other controllers get everything but the triggers, light bar and trackpad.",
+      "description": "Controller support built for the PS5 DualSense: rumble, adaptive triggers (the throttle stiffens with speed, guns click), the light bar, steering that gets heavier with speed, wheels that pause the game while you pick, the touchpad as a trackpad on the map, and the game's sound on the controller's speaker (USB cable, with its own volume). Other controllers get everything but the triggers, light bar, trackpad and speaker.",
       "default": true,
       "image": "images/havoc-pad.jpg",
-      "howto": "Plug in or pair a controller and press a button. PS5 controller: click Turn on once (Chrome or Edge on a computer). In a car: square flies (thrusters), D-pad up is the horn. Touchpad: tap for the map (slide a finger to move the cursor; left stick moves the map, right stick zooms, triangle finds you), hold for the action wheel. Create: backpack. Hold L1: weapons.",
+      "howto": "Plug in or pair a controller and press a button. PS5 controller: click Turn on once (Chrome or Edge on a computer). In a car: square flies (thrusters), D-pad up is the horn. Touchpad: tap for the map (slide a finger to move the cursor; left stick moves the map, right stick zooms, triangle finds you), hold for the action wheel. Create: backpack. Hold L1: weapons. Game sound on the controller: Controller settings (action wheel, Extras), then Both or Only; it needs a USB cable, and Chrome asks about the microphone once so it can list the controller's speaker.",
       "tags": [
         "controller",
         "gamepad",
