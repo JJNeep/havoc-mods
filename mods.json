@@ -38,12 +38,12 @@
     {
       "id": "havoc-pad",
       "name": "Havoc Pad",
-      "version": "1.1",
+      "version": "1.2",
       "file": "mods/havoc-pad.js",
-      "description": "Controller support built for the PS5 DualSense: rumble, adaptive triggers (the throttle stiffens with speed, guns click), the light bar, steering that gets heavier with speed, a weapon wheel, an action wheel and a cursor for every menu. Other controllers get everything but the triggers and light bar.",
+      "description": "Controller support built for the PS5 DualSense: rumble, adaptive triggers (the throttle stiffens with speed, guns click), the light bar, steering that gets heavier with speed, wheels that pause the game while you pick (weapons on L1, everything else on the touchpad, in groups), and the touchpad as a trackpad on the map. Other controllers get everything but the triggers, light bar and trackpad.",
       "default": true,
       "image": "images/havoc-pad.jpg",
-      "howto": "Plug in or pair a controller and press a button. PS5 controller: click Turn on once (Chrome or Edge on a computer). Hold L1 for weapons, hold the touchpad for everything else.",
+      "howto": "Plug in or pair a controller and press a button. PS5 controller: click Turn on once (Chrome or Edge on a computer). In a car: square flies (thrusters), D-pad up is the horn. Touchpad: tap for the map (slide a finger to move the cursor; left stick moves the map, right stick zooms, triangle finds you), hold for the action wheel. Create: backpack. Hold L1: weapons.",
       "tags": [
         "controller",
         "gamepad",

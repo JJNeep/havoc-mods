@@ -1,12 +1,13 @@
 // Havoc Pad: controller support for Havoc City, made for the PS5 DualSense.
 // Rumble, adaptive triggers (the throttle stiffens the faster you go, guns click), the light bar, steering that gets heavier
-// with speed, a weapon wheel (hold L1), an action wheel (hold the touchpad), the D-pad for quick keys, and a cursor for
-// every menu. Other controllers (Xbox and the like) get everything except the triggers and the light bar.
+// with speed, a weapon wheel (hold L1), an action wheel with sub-wheels (hold the touchpad), both pausing the game while
+// you pick, the touchpad as a trackpad on the map, and a cursor for every menu. Other controllers (Xbox and the like) get
+// everything except the triggers, the light bar and the trackpad.
 // The DualSense extras need Chrome or Edge on a computer, and one click on "Turn on" the first time (the browser asks
 // which controller to use). The game itself never knows: it just sees a better-behaved gamepad.
 (() => {
   'use strict';
-  const V = 1;
+  const V = 2;
   if (window.__hpad) { if (window.__hpad.v === V) window.__hpad.settings(); else alert('An older Havoc Pad is still running on this page. Refresh the page, then load it again.'); return; }
   const clamp = (v, a, b) => v < a ? a : v > b ? b : v, lerp = (a, b, t) => a + (b - a) * t, TAU = Math.PI * 2;
   const now = () => performance.now();
@@ -29,6 +30,7 @@
 
   const DS = { dev: null, bt: false, simple: false, nIn: 0, lastId: 0, lastLen: 0, feat: '', v2: true, seq: 0, last: 0, axes: [0, 0, 0, 0], b: new Float32Array(NB), hit: new Uint8Array(NB), busy: false, dirty: true, lastSend: 0, sent: null,
     big: 0, small: 0, R: null, L: null, rgb: [0, 0, 0], leds: 0, setup: false, err: '' };
+  const TP = { ok: false, on: false, id: -1, x: 0, y: 0, dx: 0, dy: 0 };   // the touchpad: where the finger is, and how far it's moved since the last frame
   const isDS = d => d && d.vendorId === 0x054c && (d.productId === 0x0ce6 || d.productId === 0x0df2);
   const axis = v => { const a = (v - 128) / 127; return Math.abs(a) < 0.02 ? 0 : clamp(a, -1, 1); };
   function hat(h, b) { b[12] = h === 7 || h === 0 || h === 1 ? 1 : 0; b[13] = h >= 3 && h <= 5 ? 1 : 0; b[14] = h >= 5 && h <= 7 ? 1 : 0; b[15] = h >= 1 && h <= 3 ? 1 : 0; }
@@ -41,7 +43,7 @@
     if (!DS.bt && id === 0x01 && d.byteLength >= 10) { o = 0; }      // USB
     else if (DS.bt && id === 0x31 && d.byteLength >= 11) { o = 1; }   // Bluetooth, full reports
     else if (DS.bt && id === 0x01 && d.byteLength >= 9) {             // Bluetooth, the basic report (before it switches, or if it never does)
-      DS.simple = true;
+      DS.simple = true; TP.ok = false; TP.on = false;   // (no touchpad fingers in this one)
       A[0] = axis(d.getUint8(0)); A[1] = axis(d.getUint8(1)); A[2] = axis(d.getUint8(2)); A[3] = axis(d.getUint8(3));
       const f = d.getUint8(4), m = d.getUint8(5), p = d.getUint8(6);
       b[2] = f & 0x10 ? 1 : 0; b[0] = f & 0x20 ? 1 : 0; b[1] = f & 0x40 ? 1 : 0; b[3] = f & 0x80 ? 1 : 0; hat(f & 15, b);
@@ -55,6 +57,14 @@
     b[2] = b0 & 0x10 ? 1 : 0; b[0] = b0 & 0x20 ? 1 : 0; b[1] = b0 & 0x40 ? 1 : 0; b[3] = b0 & 0x80 ? 1 : 0; hat(b0 & 15, b);
     b[4] = b1 & 1 ? 1 : 0; b[5] = b1 & 2 ? 1 : 0; b[8] = b1 & 16 ? 1 : 0; b[9] = b1 & 32 ? 1 : 0; b[10] = b1 & 64 ? 1 : 0; b[11] = b1 & 128 ? 1 : 0;
     b[16] = b2 & 1 ? 1 : 0; b[17] = b2 & 2 ? 1 : 0; b[6] = l2 / 255; b[7] = r2 / 255;
+    // the touchpad's first finger (Linux driver layout: 4 bytes at 32; top bit set = no finger; x and y are 12 bits, 1920 x 1080)
+    const c0 = d.getUint8(o + 32);
+    if (!(c0 & 0x80)) {
+      const x = d.getUint8(o + 33) | (d.getUint8(o + 34) & 15) << 8, y = d.getUint8(o + 34) >> 4 | d.getUint8(o + 35) << 4, fid = c0 & 0x7f;
+      if (TP.on && TP.id === fid) { TP.dx += x - TP.x; TP.dy += y - TP.y; }   // a new finger starts from where it lands: no jump
+      TP.on = true; TP.id = fid; TP.x = x; TP.y = y;
+    } else TP.on = false;
+    TP.ok = true;
     latch(); DS.last = now();
   }
   function latch() { for (let i = 0; i < NB; i++) if (DS.b[i] > 0.5) DS.hit[i] = 1; }   // a quick tap between two frames still counts
@@ -163,6 +173,8 @@
     for (let i = 0; i < 4; i++) RAW.axes[i] = gp.axes[i] || 0;
   }
   const down = i => RAW.b[i] > 0.5, was = i => PREV[i] > 0.5, pressed = i => down(i) && !was(i), released = i => !down(i) && was(i);
+  // a button still held from a menu or a wheel (cross on Resume, say) does nothing in the game until it's let go
+  const MUTE = new Uint8Array(NB), muteHeld = () => { for (let i = 0; i < NB; i++) if (down(i)) MUTE[i] = 1; }, on = i => down(i) && !MUTE[i];
 
   // =====================================================================
   //  THE GAME, AS THE HUD SHOWS IT
@@ -192,7 +204,7 @@
     const gr = $('gear'); S.gear = gr ? gr.textContent : '';
     const wp = $('wpn'), wn = $('wpnName'), wa = $('wpnAmmo'); S.wpn = wp && !wp.hidden && wn ? wn.textContent : '';
     const am = wa ? wa.textContent : ''; const m = /^(\d+)\s*\/\s*(\d+)/.exec(am); S.mag = m ? +m[1] : -1; S.reloading = /reload/i.test(am);
-    S.hist.push([t, S.kmh]); while (S.hist.length > 2 && t - S.hist[0][0] > 400) S.hist.shift();
+    S.hist.push([t, S.kmh]); while (S.hist.length > 2 && t - S.hist[0][0] > 700) S.hist.shift();   // (long enough to see a crash between two frames of a slow computer)
   }
 
   // =====================================================================
@@ -264,21 +276,21 @@
   }
   function haptics(dt) {
     const t = now(); let big = 0, small = 0;
-    if (S.mode === 'car') {
+    if (WH.open) { /* paused: only the wheel's ticks */ }
+    else if (S.mode === 'car') {
       const v = S.kmh, thr = RAW.b[7];
       big += 0.14 * thr * (1 - clamp(v / 220, 0, 0.9));                     // engine pulling
       if (v > 2) small += 0.03 + 0.08 * clamp(v / 150, 0, 1);               // road under the tyres
       small += 0.3 * Math.abs(ST.cur) * clamp((v - 40) / 120, 0, 1);      // a heavy wheel at speed
       if (down(1) && S.nitro > 0.01 && v > 5) { big += 0.12; small += 0.3; } // nitro
-      // a crash: the speed falls off a cliff
       // a crash: the speed falls faster than any brake can do it (over 170 km/h a second, about 5 g)
       const h = S.hist; let dv = 0, rate = 0;
-      for (let i = h.length - 1; i > 0 && t - h[i - 1][0] < 300; i--) { const d = h[i - 1][1] - h[i][1], dt2 = Math.max(0.016, (h[i][0] - h[i - 1][0]) / 1000); dv += Math.max(0, d); rate = Math.max(rate, d / dt2); }
+      for (let i = h.length - 1; i > 0 && t - h[i - 1][0] < 650; i--) { const d = h[i - 1][1] - h[i][1], dt2 = Math.max(0.016, (h[i][0] - h[i - 1][0]) / 1000); dv += Math.max(0, d); rate = Math.max(rate, d / dt2); }
       if (dv > 14 && rate > 170 && !S.crashT) { S.crashT = t; kick(clamp(dv / 45, 0.35, 1), clamp(dv / 70, 0.2, 0.8), 120 + Math.min(260, dv * 4)); }
       if (S.crashT && t - S.crashT > 350) S.crashT = 0;
       if (S.gear !== S.lastGear && /^\d$/.test(S.gear) && /^\d$/.test(S.lastGear)) kick(0.3, 0.05, 60);   // a gear change
     } else if (S.mode === 'plane') { big += 0.04 + 0.08 * clamp(S.kmh / 400, 0, 1); small += 0.03; }
-    if (S.mode !== 'menu') {
+    if (S.mode !== 'menu' && !WH.open) {
       if (S.hp < S.lastHp - 0.004 && t - S.modeT > 300) { const d = S.lastHp - S.hp; kick(clamp(d * 9, 0.25, 1), clamp(d * 5, 0.1, 0.6), 110 + Math.min(220, d * 2000)); S.flashT = t; }
       if (S.wpn && S.wpn === S.lastWpn && S.mag >= 0 && S.lastMag > S.mag) { const g = GUN[S.wpn]; if (g) kick(g[0], g[1], g[2]); else kick(0.3, 0.4, 70); }
       const L = findBoom();
@@ -290,7 +302,7 @@
     }
     S.lastHp = S.hp; S.lastWpn = S.wpn; S.lastMag = S.mag; S.lastGear = S.gear;
     for (let i = KICKS.length - 1; i >= 0; i--) { const k = KICKS[i], a = (t - k.t) / k.ms; if (a >= 1) { KICKS.splice(i, 1); continue; } const f = 1 - a * a; big = Math.max(big, k.big * f); small = Math.max(small, k.small * f); }
-    if (S.mode === 'menu' || WH.open) { big *= 0.3; small *= 0.3; }
+    if (S.mode === 'menu') { big *= 0.3; small *= 0.3; }
     const g = clamp(cfg.rumble, 0, 1); big = clamp(big * g, 0, 1); small = clamp(small * g, 0, 1);
     return [big, small];
   }
@@ -342,15 +354,18 @@
   }
 
   // =====================================================================
-  //  WHEELS: hold L1 for weapons (or a shop's counter), hold the touchpad for everything else
+  //  WHEELS: hold L1 for weapons (or a shop's counter), hold the touchpad for everything else (a wheel of wheels).
+  //  The game pauses while one's open, and what you picked happens as it carries on.
   // =====================================================================
-  const WH = { open: null, items: [], sel: -1, btn: -1, t0: 0, el: null };
+  const WH = { open: null, items: [], sel: -1, btn: -1, t0: 0, moved: false, holding: false, stack: [], title: '', paused: false };
   const ICON = {   // little line icons, 24x24
     map: 'M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14', bag: 'M5 8h14l-1 12H6zM9 8V6a3 3 0 016 0v2', jobs: 'M4 8h16v11H4zM9 8V5h6v3M4 13h16', quests: 'M6 3h12v18l-6-4-6 4z',
     med: 'M10 4h4v6h6v4h-6v6h-4v-6H4v-4h6z', reload: 'M20 12a8 8 0 11-3-6.2M20 4v5h-5', lock: 'M6 11h12v9H6zM8 11V8a4 4 0 018 0v3', rocket: 'M12 3c3 3 4 7 3 11h-6C8 10 9 6 12 3zM9 14l-3 4h4M15 14l3 4h-4',
     heli: 'M3 6h18M12 6v4M7 10h9a3 3 0 010 6H9l-2-6zM9 16l-1 3M15 16l1 3', broom: 'M14 3l-3 9M7 12h8l2 9H5z', cam: 'M4 7h4l2-2h4l2 2h4v12H4zM12 10a3 3 0 100 6 3 3 0 000-6z', help: 'M9 9a3 3 0 116 0c0 2-3 2-3 4M12 17v1',
     pin: 'M12 21s-7-7-7-12a7 7 0 0114 0c0 5-7 12-7 12zM12 7a2 2 0 100 4 2 2 0 000-4z', film: 'M4 5h16v14H4zM8 5v14M16 5v14M4 9h4M4 15h4M16 9h4M16 15h4', pad: 'M7 8h10a4 4 0 014 4l1 5a2 2 0 01-4 1l-2-3H8l-2 3a2 2 0 01-4-1l1-5a4 4 0 014-4zM8 11v3M6.5 12.5h3',
-    fist: 'M7 10V7a2 2 0 014 0v3M11 9V6a2 2 0 014 0v4M15 10V8a2 2 0 014 0v5c0 4-3 7-7 7s-6-3-6-6v-2a2 2 0 014 0', bomb: 'M12 8a6 6 0 100 12 6 6 0 000-12zM12 8V5h3M16 4l2-2'
+    fist: 'M7 10V7a2 2 0 014 0v3M11 9V6a2 2 0 014 0v4M15 10V8a2 2 0 014 0v5c0 4-3 7-7 7s-6-3-6-6v-2a2 2 0 014 0', bomb: 'M12 8a6 6 0 100 12 6 6 0 000-12zM12 8V5h3M16 4l2-2',
+    grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z', car: 'M5 11l2-5h10l2 5M3 11h18v6H3zM6 17v2M18 17v2M7 14h.01M17 14h.01', door: 'M6 3h10v18H6zM16 3l3 2v14l-3 2M12 12h1',
+    pause: 'M8 5v14M16 5v14', carrot: 'M14 7L5 19l12-9zM14 7l3-4M15 8l5-1', more: 'M5 10a2 2 0 100 4 2 2 0 000-4zM12 10a2 2 0 100 4 2 2 0 000-4zM19 10a2 2 0 100 4 2 2 0 000-4z'
   };
   const svgI = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${ICON[n]}"/></svg>`;
   const nameCache = (() => { try { return JSON.parse(localStorage.getItem('hpad.names')) || {}; } catch (e) { return {}; } })();
@@ -362,7 +377,7 @@
     slots.forEach((el, i) => {
       const bg = el.style.backgroundImage; if (!bg || bg === 'none') return;
       const url = (/url\(["']?(.*?)["']?\)/.exec(bg) || [])[1] || '', k = iconKey(url);
-      out.push({ label: nameCache[k] || 'Slot ' + (i + 1), sub: el.dataset.n ? '×' + el.dataset.n : '', img: url, on: el.classList.contains('on'), go: () => {
+      out.push({ label: nameCache[k] || 'Slot ' + (i + 1), note: el.dataset.n ? '×' + el.dataset.n : '', img: url, on: el.classList.contains('on'), go: () => {
         tap('Digit' + (i + 1));
         setTimeout(() => { const n = ($('wpnName') || {}).textContent; if (n && !/^Fists$/.test(n)) { nameCache[k] = n; saveNames(); } }, 250);
       } });
@@ -371,38 +386,91 @@
   }
   function shopItems() {
     const out = [];
-    document.querySelectorAll('#buyList .buyItem').forEach(b => { const lb = b.querySelector('b'), pr = b.querySelector('em'); out.push({ label: lb ? lb.textContent : 'Item', sub: pr ? pr.textContent : '', dim: b.disabled, go: () => { if (!b.disabled) b.click(); } }); });
+    document.querySelectorAll('#buyList .buyItem').forEach(b => { const lb = b.querySelector('b'), pr = b.querySelector('em'); out.push({ label: lb ? lb.textContent : 'Item', note: pr ? pr.textContent : '', dim: b.disabled, go: () => { if (!b.disabled) b.click(); } }); });
     return out.slice(0, 12);
   }
+  // the action wheel: four groups, each its own wheel. Things that can't work right now are greyed out, not hidden,
+  // so every thing stays in the same place
   function actionItems() {
-    const car = S.mode === 'car', plane = S.mode === 'plane', it = [
-      { label: 'Map', icon: svgI('map'), go: () => tap('KeyM') },
-      { label: 'Backpack', icon: svgI('bag'), go: () => tap('Tab') },
-      { label: 'Jobs', icon: svgI('jobs'), go: () => tap('KeyU') },
-      { label: 'Quests', icon: svgI('quests'), go: () => tap('KeyY') },
-      { label: 'Medkit', icon: svgI('med'), go: () => tap('KeyX') },
-      plane ? { label: 'Drop bomb', icon: svgI('bomb'), go: () => tap('KeyB') } : { label: car ? 'Reset car' : 'Reload', icon: svgI('reload'), go: () => tap('KeyR') },
-      { label: 'Lock car', icon: svgI('lock'), go: () => tap('KeyL') },
-      { label: 'Homing missile', icon: svgI('rocket'), go: () => tap('KeyV') },
-      { label: 'Gunship', icon: svgI('heli'), go: () => tap('KeyN') },
-      { label: 'Clear debris', icon: svgI('broom'), go: () => tap('KeyZ') },
-      { label: 'Camera', icon: svgI('cam'), go: () => tap('KeyC') }
+    const car = S.mode === 'car', plane = S.mode === 'plane', foot = S.mode === 'foot';
+    const it = (label, icon, go, more) => Object.assign({ label, icon: svgI(icon), go }, more);
+    const group = (label, icon, kids) => ({ label, icon: svgI(icon), note: '✕ open', kids });
+    return [
+      group('Menus', 'grid', () => [
+        it('Map', 'map', () => tap('KeyM')),
+        it('Backpack', 'bag', () => tap('Tab')),
+        it('Jobs', 'jobs', () => tap('KeyU')),
+        it('Quests', 'quests', () => tap('KeyY')),
+        it('Pause menu', 'pause', () => tap('Escape'))
+      ]),
+      group('Vehicle', 'car', () => [
+        it('Flip / reset car', 'reload', () => tap('KeyR'), { dim: !car }),
+        it('Lock car', 'lock', () => tap('KeyL')),
+        it(foot ? 'Get in' : 'Get out', 'door', () => tap('KeyF')),
+        it('Bomb / rockets', 'bomb', () => tap('KeyB'), { dim: !plane, note: 'in the air' })
+      ]),
+      group('Combat', 'rocket', () => [
+        it('Medkit', 'med', () => tap('KeyX')),
+        it('Reload', 'reload', () => tap('KeyR'), { dim: !foot }),
+        it('Put gun away', 'fist', () => tap('Digit0')),
+        it('Homing missile', 'rocket', () => tap('KeyV'), { note: 'at the chopper' }),
+        it('Gunship', 'heli', () => tap('KeyN'), { note: 'AC-130' }),
+        it('Carrot', 'carrot', () => tap('KeyG'), { dim: !foot, note: 'up an exhaust' })
+      ]),
+      group('Extras', 'more', () => {
+        const x = [it('Camera', 'cam', () => tap('KeyC')), it('Clear debris', 'broom', () => tap('KeyZ'))];
+        if (window.__hgps) x.push(it('GPS', 'pin', () => window.__hgps.open(), { note: 'search' }));
+        if (window.__hcr) x.push(it('Replay', 'film', () => window.__hcr.toggle()));
+        x.push(it('Controller', 'pad', () => openPanel(), { note: 'settings' }));
+        return x;
+      })
     ];
-    if (window.__hgps) it.push({ label: 'GPS', sub: 'search', icon: svgI('pin'), go: () => window.__hgps.open() });
-    if (window.__hcr) it.push({ label: 'Replay', icon: svgI('film'), go: () => window.__hcr.toggle() });
-    it.push({ label: 'Controller', sub: 'settings', icon: svgI('pad'), go: () => openPanel() });
-    return it;
   }
+  // pausing: the game's own pause, with its menu kept out of sight
+  function pauseGame() {
+    const p = $('pause'), b = $('pauseBtn'); if (!p || !b || !p.hidden) return false;
+    b.click(); if (p.hidden) return false;
+    p.hidden = true; return true;
+  }
+  function resumeGame() { const r = $('resumeBtn'); if (r) r.click(); }
   function openWheel(kind, btn) {
     const items = kind === 'wpn' ? weaponItems() : kind === 'shop' ? shopItems() : actionItems();
     if (!items.length) { toast(kind === 'shop' ? 'Nothing for sale here' : 'Nothing on your hotbar'); return; }
-    WH.open = kind; WH.items = items; WH.btn = btn; WH.t0 = now(); WH.moved = false; WH.sel = kind === 'wpn' ? Math.max(0, items.findIndex(x => x.on)) : -1;
-    if (kind === 'wpn' && !items.some(x => x.on)) WH.sel = 0;
-    drawWheel(true); ui.wheel.hidden = false;
+    releaseAll();
+    Object.assign(WH, { open: kind, items, btn, t0: now(), moved: false, holding: true, stack: [], title: kind === 'act' ? 'Actions' : kind === 'shop' ? 'Shop' : 'Weapons', sel: -1 });
+    if (kind === 'wpn') WH.sel = Math.max(0, items.findIndex(x => x.on));
+    WH.paused = pauseGame();
+    drawWheel(true); ui.wheel.hidden = false; ui.shade.hidden = false;
   }
   function closeWheel(apply) {
-    if (!WH.open) return; const it = WH.items[WH.sel]; WH.open = null; ui.wheel.hidden = true;
-    if (apply && it && WH.moved && !it.on && !it.dim) setTimeout(() => it.go(), 0);   // (picking the gun you're holding would put it away)
+    if (!WH.open) return; const it = apply ? WH.items[WH.sel] : null;
+    WH.open = null; WH.stack = []; WH.holding = false; ui.wheel.hidden = true; ui.shade.hidden = true;
+    if (WH.paused) { WH.paused = false; resumeGame(); }
+    if (it && it.go && !it.on && !it.dim) setTimeout(() => it.go(), 30);   // (picking the gun you're holding would put it away)
+  }
+  function pick() {   // the slice you're pointing at: a group opens its wheel, a thing gets done
+    const it = WH.items[WH.sel]; if (!it) return;
+    if (it.dim) { kick(0.25, 0, 50); return; }
+    if (it.kids) {
+      WH.stack.push({ items: WH.items, sel: WH.sel, title: WH.title });
+      WH.items = it.kids(); WH.title = it.label; WH.sel = -1; WH.moved = false; WH.t0 = now();
+      drawWheel(true); kick(0, 0.35, 35); return;
+    }
+    closeWheel(true);
+  }
+  function back() {
+    if (!WH.stack.length) { closeWheel(false); return; }
+    const s = WH.stack.pop(); WH.items = s.items; WH.sel = s.sel; WH.title = s.title; WH.moved = false; drawWheel(true);
+  }
+  function wheelInput() {   // the game is paused and sees nothing; the buttons work the wheel
+    wheelStick();
+    if (WH.open === 'act') {
+      // hold, point, let go: done (or into that group). Let go without pointing: the wheel stays up, press to pick
+      if (WH.holding && released(WH.btn)) { WH.holding = false; if (WH.moved && WH.sel >= 0) pick(); }
+      else if (!WH.holding && pressed(WH.btn)) { if (WH.sel >= 0) pick(); else closeWheel(false); }
+    } else if (WH.holding && released(WH.btn)) { closeWheel(WH.moved); return; }
+    if (!WH.open) return;
+    if (pressed(0)) pick(); else if (pressed(1)) back(); else if (pressed(9)) closeWheel(false);
   }
   function drawWheel(full) {
     const n = WH.items.length, R = 150, r0 = 62, cx = 190, cy = 190, seg = TAU / n;
@@ -411,38 +479,45 @@
       for (let i = 0; i < n; i++) {
         const a0 = (i - 0.5) * seg - Math.PI / 2, a1 = (i + 0.5) * seg - Math.PI / 2, g = 0.012;
         const p = (r, a) => `${(cx + Math.cos(a) * r).toFixed(1)} ${(cy + Math.sin(a) * r).toFixed(1)}`;
-        svg += `<path class="hp-seg" data-i="${i}" d="M${p(r0, a0 + g)} L${p(R + 30, a0 + g)} A${R + 30} ${R + 30} 0 0 1 ${p(R + 30, a1 - g)} L${p(r0, a1 - g)} A${r0} ${r0} 0 0 0 ${p(r0, a0 + g)}Z"/>`;
+        svg += `<path class="hp-seg" data-i="${i}" d="M${p(r0, a0 + g)} L${p(R + 30, a0 + g)} A${R + 30} ${R + 30} 0 ${seg > Math.PI ? 1 : 0} 1 ${p(R + 30, a1 - g)} L${p(r0, a1 - g)} A${r0} ${r0} 0 ${seg > Math.PI ? 1 : 0} 0 ${p(r0, a0 + g)}Z"/>`;
       }
       svg += `<circle cx="${cx}" cy="${cy}" r="${r0 - 6}" class="hp-mid"/></svg>`;
       let html = svg;
       WH.items.forEach((it, i) => {
         const a = i * seg - Math.PI / 2, x = cx + Math.cos(a) * (r0 + R + 30) / 2, y = cy + Math.sin(a) * (r0 + R + 30) / 2;
         const pic = it.img ? `<span class="hp-img" style="background-image:url('${it.img.replace(/'/g, '%27')}')"></span>` : it.icon ? `<span class="hp-ico">${it.icon}</span>` : `<span class="hp-txt">${esc(it.label)}</span>`;
-        const cap = it.img ? it.sub : it.icon ? it.label : it.sub;   // pictures get their count, icons their name
-        html += `<div class="hp-it${it.dim ? ' hp-dim' : ''}" data-i="${i}" style="left:${x}px;top:${y}px">${pic}${cap ? `<small>${esc(cap)}</small>` : ''}</div>`;
+        const cap = it.img ? it.note : it.icon ? it.label : it.note;   // pictures get their count, icons their name
+        html += `<div class="hp-it${it.dim ? ' hp-dim' : ''}${it.kids ? ' hp-grp' : ''}" data-i="${i}" style="left:${x}px;top:${y}px">${pic}${cap ? `<small>${esc(cap)}</small>` : ''}</div>`;
       });
       html += `<div class="hp-lab"><b></b><small></small></div>`;
+      const trail = WH.stack.map(s => s.title).concat(WH.title).join('  ›  ');
+      html += `<div class="hp-crumb">${esc(trail)}${WH.paused ? '<span>Paused</span>' : ''}</div>`;
       ui.wheel.innerHTML = html;
     }
     ui.wheel.querySelectorAll('.hp-seg').forEach(p => p.classList.toggle('hp-on', +p.dataset.i === WH.sel));
     ui.wheel.querySelectorAll('.hp-it').forEach(p => p.classList.toggle('hp-on', +p.dataset.i === WH.sel));
     const it = WH.items[WH.sel], lb = ui.wheel.querySelector('.hp-lab');
-    lb.querySelector('b').textContent = it ? it.label : WH.open === 'act' ? 'Pick one' : '';
-    lb.querySelector('small').textContent = it ? (it.dim ? "Can't buy" : it.sub || '') : 'right stick';
+    lb.querySelector('b').textContent = it ? it.label : WH.open === 'act' ? WH.title : '';
+    lb.querySelector('small').textContent = it ? (it.dim ? (it.note && /in the air/.test(it.note) ? 'Only in the air' : 'Not right now') : it.note || '') : WH.stack.length ? 'point · ○ back' : 'point with a stick';
   }
-  function wheelStick() {
-    const x = RAW.axes[2], y = RAW.axes[3], m = Math.hypot(x, y); if (m < 0.5) return;
+  function wheelStick() {   // either stick points (the game's paused, so the left one is free)
+    let x = RAW.axes[2], y = RAW.axes[3]; if (Math.hypot(RAW.axes[0], RAW.axes[1]) > Math.hypot(x, y)) { x = RAW.axes[0]; y = RAW.axes[1]; }
+    if (Math.hypot(x, y) < 0.5) return;
     const n = WH.items.length, a = (Math.atan2(x, -y) + TAU) % TAU, i = Math.round(a / (TAU / n)) % n;
     WH.moved = true; if (i !== WH.sel) { WH.sel = i; drawWheel(false); kick(0.0, 0.25, 30); }
   }
 
   // =====================================================================
-  //  THE MENU CURSOR: in any menu the left stick is a mouse, cross clicks, square right-clicks, circle goes back
+  //  THE MENU CURSOR: the left stick (and the touchpad, like a laptop's) is a mouse, cross clicks, square right-clicks,
+  //  circle goes back. On the big map the left stick moves the map, the right stick zooms, triangle finds you
   // =====================================================================
   const CU = { x: innerWidth / 2, y: innerHeight / 2, on: false, downEl: null, dragging: false, lastK: null, hideT: 0 };
+  // what's under the cursor, looking through our own toast, cursor and wheel (but not the settings panel)
+  function hitAt(x, y) { for (const e of document.elementsFromPoint(x, y)) if (!root.contains(e) || ui.panel.contains(e)) return e; return null; }
   function pEvt(type, x, y, button, buttons, el) {
-    el = el || document.elementFromPoint(x, y); if (!el) return null;
-    const init = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, screenX: x, screenY: y, button, buttons, pointerId: 77, pointerType: 'mouse', isPrimary: true, view: window };
+    el = el || hitAt(x, y); if (!el) return null;
+    // pointer id 1 is the mouse's: the browser always counts it as there, so a page's setPointerCapture() works with it
+    const init = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, screenX: x, screenY: y, button, buttons, pointerId: 1, pointerType: 'mouse', isPrimary: true, view: window };
     el.dispatchEvent(new PointerEvent(type, init));
     const mt = { pointerdown: 'mousedown', pointerup: 'mouseup', pointermove: 'mousemove' }[type]; if (mt) el.dispatchEvent(new MouseEvent(mt, init));
     return el;
@@ -452,7 +527,7 @@
     const out = []; if (!root) return out;
     for (const el of root.querySelectorAll('button:not([disabled]), a[href], [role=button], .islot, .buyItem, .hg-row, .hg-opt, input:not([type=hidden]), select, summary, canvas')) {
       const r = el.getBoundingClientRect(); if (r.width < 4 || r.height < 4 || r.bottom < 0 || r.right < 0 || r.top > innerHeight || r.left > innerWidth) continue;
-      const cx = r.left + r.width / 2, cy = r.top + r.height / 2, hit = document.elementFromPoint(cx, cy);
+      const cx = r.left + r.width / 2, cy = r.top + r.height / 2, hit = hitAt(cx, cy);
       if (el.tagName !== 'CANVAS' && hit && !el.contains(hit) && !hit.contains(el)) continue;
       out.push({ el, x: cx, y: cy, w: r.width, h: r.height });
     }
@@ -468,8 +543,9 @@
     if (best) { CU.x = best.x; CU.y = best.y; hover(); }
   }
   function hover() { const el = pEvt('pointermove', CU.x, CU.y, 0, CU.dragging ? 1 : 0); if (el) el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, clientX: CU.x, clientY: CU.y })); }
+  function moveCursor(dx, dy) { CU.x = clamp(CU.x + dx, 2, innerWidth - 2); CU.y = clamp(CU.y + dy, 2, innerHeight - 2); hover(); ui.cursor.style.opacity = '1'; }
   function scrollAt(dy) {
-    const el = document.elementFromPoint(CU.x, CU.y); if (!el) return;
+    const el = hitAt(CU.x, CU.y); if (!el) return;
     const ok = el.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, clientX: CU.x, clientY: CU.y, deltaY: dy, deltaMode: 0 }));
     if (!ok) return;
     for (let e = el; e && e !== document.body; e = e.parentElement) { const cs = getComputedStyle(e); if (/(auto|scroll)/.test(cs.overflowY) && e.scrollHeight > e.clientHeight + 2) { e.scrollTop += dy; break; } }
@@ -483,13 +559,33 @@
     hover();
   }
   function cursorLeave() { if (!CU.on) return; CU.on = false; CU.lastK = null; ui.cursor.hidden = true; if (CU.downEl) { pEvt('pointerup', CU.x, CU.y, 0, 0); CU.downEl = null; CU.dragging = false; } }
+  function panMap(cv, dx, dy) {   // a tiny drag from the middle of the map, as a mouse would (cancelled, so it never counts as a click)
+    const r = cv.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    pEvt('pointerdown', x, y, 0, 1, cv); pEvt('pointermove', x + dx, y + dy, 0, 1, cv); pEvt('pointercancel', x + dx, y + dy, 0, 0, cv);
+  }
   function cursor(dt) {
     cursorEnter();
-    const lx = RAW.axes[0], ly = RAW.axes[1], m = Math.hypot(lx, ly);
-    if (m > 0.12) { const sp = 1100 * Math.pow((m - 0.12) / 0.88, 2) + 60; CU.x = clamp(CU.x + lx / m * sp * dt, 2, innerWidth - 2); CU.y = clamp(CU.y + ly / m * sp * dt, 2, innerHeight - 2); hover(); ui.cursor.style.opacity = '1'; }
-    const ry = RAW.axes[3]; if (Math.abs(ry) > 0.2) scrollAt(ry * 900 * dt);
+    const map = S.overlay && S.overlay.k === 'map', cv = map ? $('bmCv') : null;
+    // the touchpad: a trackpad, with a little acceleration (a quick flick goes further)
+    if (TP.dx || TP.dy) {
+      const k = innerWidth / 1920; let mx = TP.dx * k, my = TP.dy * k; TP.dx = TP.dy = 0;
+      const a = clamp(0.7 + Math.hypot(mx, my) / Math.max(dt, 0.008) / 1500, 0.7, 2.6); moveCursor(mx * a, my * a);
+    }
+    const lx = RAW.axes[0], ly = RAW.axes[1], m = Math.hypot(lx, ly), sp = 1100 * Math.pow(Math.max(0, m - 0.12) / 0.88, 2) + 60;
+    if (cv) {
+      // the big map: left stick moves the map, right stick zooms (on the cursor), triangle finds you
+      if (m > 0.12 && !CU.downEl) panMap(cv, -lx / m * sp * dt, -ly / m * sp * dt);
+      const ry = RAW.axes[3];
+      if (Math.abs(ry) > 0.15) cv.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, clientX: CU.x, clientY: CU.y, deltaY: Math.sign(ry) * Math.pow((Math.abs(ry) - 0.15) / 0.85, 1.5) * 700 * dt, deltaMode: 0 }));
+      if (pressed(3)) { const me = $('bmMe'); if (me) { me.click(); const r = cv.getBoundingClientRect(); CU.x = r.left + r.width / 2; CU.y = r.top + r.height / 2; hover(); kick(0, 0.2, 25); } }
+      if (pressed(17)) tap('KeyM');   // the touchpad brought it up, the touchpad puts it away
+    } else {
+      if (m > 0.12) moveCursor(lx / m * sp * dt, ly / m * sp * dt);
+      const ry = RAW.axes[3]; if (Math.abs(ry) > 0.2) scrollAt(ry * 900 * dt);
+      if (pressed(8) && S.overlay && S.overlay.k === 'inv') tap('Tab');   // Create brought the backpack up, Create puts it away
+    }
     // D-pad: next button that way; left/right nudge a slider under the cursor
-    const under = document.elementFromPoint(CU.x, CU.y), range = under && under.tagName === 'INPUT' && under.type === 'range' ? under : null;
+    const under = hitAt(CU.x, CU.y), range = under && under.tagName === 'INPUT' && under.type === 'range' ? under : null;
     if (range && (pressed(14) || pressed(15))) { pressed(15) ? range.stepUp() : range.stepDown(); range.dispatchEvent(new Event('input', { bubbles: true })); range.dispatchEvent(new Event('change', { bubbles: true })); }
     else { if (pressed(12)) snapTo(0, -1); if (pressed(13)) snapTo(0, 1); if (pressed(14)) snapTo(-1, 0); if (pressed(15)) snapTo(1, 0); }
     // cross: press, drag, release = click
@@ -518,12 +614,13 @@
   const L1HOLD = 230, PADHOLD = 280;
   const H = { l1: 0, pad: 0, l1used: false, padUsed: false, fireLatch: false, lastMode: '', pulse: { 4: 0 }, used: false };
   let lastT = now();
+  const isDSpad = () => RAW.src === 'ds' || !!(RAW.real && isDSid(RAW.real.id));
   function frame() {
     requestAnimationFrame(frame);
     const t = now(), dt = clamp((t - lastT) / 1000, 0, 0.1); lastT = t;
     poll();
     if (!RAW.ok) { if (live) { live = false; releaseAll(); cursorLeave(); closeWheel(false); } return; }
-    if (!live) { live = true; const offer = RAW.src === 'api' && isDSid(RAW.real.id) && navigator.hid && !DS.dev; if (!cfg.helped && !offer) { cfg.helped = true; saveCfg(); setTimeout(() => toast('Controller ready: hold L1 for weapons, hold the touchpad (or View) for everything else', 6000), 400); } }
+    if (!live) { live = true; const offer = RAW.src === 'api' && isDSid(RAW.real.id) && navigator.hid && !DS.dev; if (cfg.helped < 2 && !offer) { cfg.helped = 2; saveCfg(); setTimeout(() => toast(isDSpad() ? 'Controller ready: touchpad for the map (hold it for the action wheel), Create for the backpack, hold L1 for weapons' : 'Controller ready: hold L1 for weapons, hold View for the action wheel', 7000), 400); } }
     readGame();
     // a DualSense the browser can see but we can't talk to yet: offer to switch on the extras
     if (RAW.src === 'api' && isDSid(RAW.real.id) && navigator.hid && !DS.dev && !H.offered) { H.offered = true; offerConnect(); }
@@ -531,9 +628,9 @@
     OUT.axes[0] = OUT.axes[1] = OUT.axes[2] = OUT.axes[3] = 0; OUT.timestamp = t;
     if (S.mode === 'menu') {
       if (WH.open) closeWheel(false);
-      releaseAll(); cursor(dt);
+      releaseAll(); cursor(dt); muteHeld(); H.padUsed = H.l1used = true;
     } else {
-      cursorLeave(); play(dt, t);
+      cursorLeave(); TP.dx = TP.dy = 0; play(dt, t);
     }
     keepHeld();
     const [big, small] = haptics(dt); output(big, small);
@@ -541,38 +638,38 @@
   function play(dt, t) {
     const car = S.mode === 'car', foot = S.mode === 'foot', plane = S.mode === 'plane';
     if (S.mode !== H.lastMode) { if (foot && down(7)) H.fireLatch = true; H.lastMode = S.mode; }
+    if (WH.open) { wheelInput(); if (!WH.open) muteHeld(); return; }   // (the game is paused and gets nothing)
+    for (let i = 0; i < NB; i++) if (MUTE[i] && !down(i)) MUTE[i] = 0;
     // sticks
     OUT.axes[0] = car ? steer(RAW.axes[0], S.kmh, dt) : RAW.axes[0]; if (!car) ST.cur = 0;
-    OUT.axes[1] = RAW.axes[1];
-    if (!WH.open) { OUT.axes[2] = RAW.axes[2]; OUT.axes[3] = RAW.axes[3]; }
-    // what the game already does with a pad: cross, circle, square, triangle, create (camera), options (pause), L3
-    const dsl = RAW.src === 'ds' || (RAW.real && isDSid(RAW.real.id)), padBtn = dsl ? 17 : 8;   // other pads: View/Back stands in for the touchpad
-    for (const i of [0, 1, 2, 3, 9, 10]) setB(i, RAW.b[i]); if (dsl) setB(8, RAW.b[8]);
-    if (WH.open && down(1)) setB(1, 0);   // circle closes the wheel instead of firing the nitro
+    OUT.axes[1] = RAW.axes[1]; OUT.axes[2] = RAW.axes[2]; OUT.axes[3] = RAW.axes[3];
+    // what the game already does with a pad: cross (handbrake, jump), circle (nitro, sprint), triangle (in and out),
+    // options (pause), and square on foot (punch). In a car square is the thrusters instead of the horn
+    const dsl = isDSpad(), padBtn = dsl ? 17 : 8;   // other pads: View stands in for the touchpad
+    const pass = i => setB(i, MUTE[i] ? 0 : RAW.b[i]);
+    for (const i of [0, 1, 3, 9]) pass(i); if (foot) pass(2);
     // triggers: driving and flying as the game has them; on foot R2 shoots instead of walking
-    if (!foot) { setB(6, RAW.b[6]); setB(7, RAW.b[7]); }
+    if (!foot) { pass(6); pass(7); }
     if (H.fireLatch && !down(7)) H.fireLatch = false;
-    const fire = (foot && RAW.b[7] > 0.35 && !H.fireLatch) || down(5);
-    key('KeyQ', fire && !WH.open);
-    // cross on foot is jump, and opens the parachute in the air
-    key('Space', foot && down(0) && !WH.open);
-    // L2 on foot: the grappling hook (hold to swing, tap to zip); L3 in a car: the Roadster's thrusters
-    key('KeyH', foot && RAW.b[6] > 0.35 && !WH.open);
-    key('KeyJ', car && down(10));
-    // R3: camera
-    if (pressed(11)) tap('KeyC');
-    // D-pad: map, medkit, reload (or put the car back on its wheels), lock your car
-    if (!WH.open) { if (pressed(12)) tap('KeyM'); if (pressed(13)) tap('KeyX'); if (pressed(14)) tap('KeyR'); if (pressed(15)) tap('KeyL'); }
+    key('KeyQ', (foot && RAW.b[7] > 0.35 && !H.fireLatch && !MUTE[7]) || on(5));
+    key('Space', foot && on(0));                                     // cross on foot: jump, and the parachute in the air
+    key('KeyH', (foot && RAW.b[6] > 0.35 && !MUTE[6]) || (car && on(12)));   // L2 on foot: the grappling hook. D-pad up in a car: the horn
+    key('KeyJ', car && (on(2) || on(10)));                           // square (or L3) in a car: fly, on the Roadster's and the Volt's thrusters
+    if (plane && pressed(2)) tap('KeyB');                            // square in the air: bombs or rockets
+    if (pressed(11)) tap('KeyC');                                    // R3: camera
+    // D-pad: map on foot (the horn in a car), medkit, reload (or put the car back on its wheels), lock your car
+    if (!car && pressed(12)) tap('KeyM'); if (pressed(13)) tap('KeyX'); if (pressed(14)) tap('KeyR'); if (pressed(15)) tap('KeyL');
     // L1: a tap changes weapon (the game's own), holding it opens the weapon wheel (or the shop's counter)
     if (pressed(4)) { H.l1 = t; H.l1used = false; }
-    if (down(4) && !H.l1used && t - H.l1 > L1HOLD && !WH.open) { H.l1used = true; openWheel(shown($('buy')) && foot ? 'shop' : 'wpn', 4); }
-    if (released(4)) { if (WH.open && WH.btn === 4) closeWheel(true); else if (!H.l1used) H.pulse[4] = 2; }
+    if (down(4) && !H.l1used && t - H.l1 > L1HOLD) { H.l1used = true; openWheel(shown($('buy')) && foot ? 'shop' : 'wpn', 4); return; }
+    if (released(4) && !H.l1used) H.pulse[4] = 2;
     if (H.pulse[4] > 0) { setB(4, 1); H.pulse[4]--; }
-    // the touchpad (or a View/Back button on other pads with nothing else on it): tap for the backpack, hold for the action wheel
+    // Create: the backpack
+    if (dsl && pressed(8)) tap('Tab');
+    // the touchpad: tap for the map, hold for the action wheel (other pads: View, tap for the backpack)
     if (pressed(padBtn)) { H.pad = t; H.padUsed = false; }
-    if (down(padBtn) && !H.padUsed && t - H.pad > PADHOLD && !WH.open) { H.padUsed = true; openWheel('act', padBtn); }
-    if (released(padBtn)) { if (WH.open && WH.btn === padBtn) closeWheel(true); else if (!H.padUsed) tap('Tab'); }
-    if (WH.open) { wheelStick(); if (pressed(1)) closeWheel(false); }
+    if (down(padBtn) && !H.padUsed && t - H.pad > PADHOLD) { H.padUsed = true; openWheel('act', padBtn); return; }
+    if (released(padBtn) && !H.padUsed) tap(dsl ? 'KeyM' : 'Tab');
   }
 
   // =====================================================================
@@ -582,9 +679,9 @@
 #hpad{position:fixed;inset:0;pointer-events:none;z-index:2147483000;font-family:var(--ui,'Barlow Semi Condensed','Arial Narrow',system-ui,sans-serif);color:#eef1f5}
 #hpad [hidden]{display:none!important}
 #hpad .hp-wheel{position:absolute;left:50%;top:50%;width:380px;height:380px;transform:translate(-50%,-50%)}
-#hpad .hp-seg{fill:rgba(14,16,21,.82);stroke:rgba(255,255,255,.08);stroke-width:1;transition:fill .08s}
+#hpad .hp-seg{fill:rgba(14,16,21,.93);stroke:rgba(255,255,255,.08);stroke-width:1;transition:fill .08s}
 #hpad .hp-seg.hp-on{fill:rgba(255,178,30,.92)}
-#hpad .hp-mid{fill:rgba(14,16,21,.92)}
+#hpad .hp-mid{fill:rgba(20,23,30,.97)}
 #hpad .hp-it{position:absolute;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:2px;width:84px;text-align:center;color:#eef1f5}
 #hpad .hp-it.hp-on{color:#16130b}
 #hpad .hp-it.hp-dim{opacity:.4}
@@ -596,6 +693,10 @@
 #hpad .hp-lab{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:108px;text-align:center}
 #hpad .hp-lab b{display:block;font-size:15px;line-height:1.15}
 #hpad .hp-lab small{display:block;font-size:12px;color:#8e97a8;margin-top:2px}
+#hpad .hp-shade{position:absolute;inset:0;background:radial-gradient(circle at 50% 50%,rgba(8,9,12,.55),rgba(8,9,12,.25) 60%)}
+#hpad .hp-crumb{position:absolute;left:50%;top:-12px;transform:translateX(-50%);white-space:nowrap;font-size:13px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#cfd6e0;text-shadow:0 1px 3px #000;display:flex;gap:10px;align-items:center}
+#hpad .hp-crumb span{font-size:11px;letter-spacing:.08em;color:#16130b;background:#cfd6e0;border-radius:4px;padding:1px 6px;text-shadow:none}
+#hpad .hp-it.hp-grp small{font-weight:700}
 #hpad .hp-cursor{position:absolute;left:-11px;top:-11px;width:22px;height:22px;border-radius:50%;border:2.5px solid #fff;box-shadow:0 0 0 2px rgba(0,0,0,.55),inset 0 0 0 2px rgba(0,0,0,.35);transition:opacity .15s}
 #hpad .hp-cursor:after{content:'';position:absolute;left:7px;top:7px;width:4px;height:4px;border-radius:50%;background:#ffb21e}
 #hpad .hp-toast{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 120px);transform:translateX(-50%);max-width:min(560px,90vw);background:rgba(18,21,28,.94);border-radius:8px;padding:9px 14px;font-size:14.5px;font-weight:600;box-shadow:0 6px 20px rgba(0,0,0,.45);display:flex;align-items:center;gap:12px;pointer-events:auto;transition:opacity .25s}
@@ -620,9 +721,9 @@ kbd.hp-g{font-family:inherit}
 `;
   const style = document.createElement('style'); style.textContent = css; document.head.appendChild(style);
   const root = document.createElement('div'); root.id = 'hpad';
-  root.innerHTML = `<div class="hp-wheel" hidden></div><div class="hp-cursor" hidden></div><div class="hp-toast" hidden><span></span></div><div class="hp-panel" id="hpadPanel" hidden></div>`;
+  root.innerHTML = `<div class="hp-shade" hidden></div><div class="hp-wheel" hidden></div><div class="hp-cursor" hidden></div><div class="hp-toast" hidden><span></span></div><div class="hp-panel" id="hpadPanel" hidden></div>`;
   document.body.appendChild(root);
-  const ui = { wheel: root.querySelector('.hp-wheel'), cursor: root.querySelector('.hp-cursor'), toast: root.querySelector('.hp-toast'), panel: root.querySelector('.hp-panel') };
+  const ui = { shade: root.querySelector('.hp-shade'), wheel: root.querySelector('.hp-wheel'), cursor: root.querySelector('.hp-cursor'), toast: root.querySelector('.hp-toast'), panel: root.querySelector('.hp-panel') };
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   let toastT = 0;
   function toast(msg, ms = 3200, btn) {
@@ -639,10 +740,14 @@ kbd.hp-g{font-family:inherit}
   }
   function status() { const s = ui.panel.querySelector('.hp-st'); if (s) s.textContent = statusText(); }
   function openPanel() {
+    const ds = isDSpad(), TPAD = ds ? 'Touchpad' : 'View';
     const KEYS_HTML = `<div class="hp-keys">
-<div><h3>Driving</h3><div><b>R2 / L2</b>Throttle / brake</div><div><b>L stick</b>Steer</div><div><b>✕</b>Handbrake</div><div><b>○</b>Nitro</div><div><b>□</b>Horn</div><div><b>△</b>Get out</div><div><b>R1</b>Shoot</div><div><b>L3</b>Thrusters</div></div>
-<div><h3>On foot</h3><div><b>R2 or R1</b>Shoot / punch</div><div><b>L2</b>Grappling hook</div><div><b>✕</b>Jump, parachute</div><div><b>○</b>Sprint</div><div><b>□</b>Punch</div><div><b>△</b>Get in</div><div><b>R3</b>Camera</div></div>
-<div><h3>Anywhere</h3><div><b>L1</b>Tap: next weapon<br>Hold: weapon wheel</div><div><b>Touchpad</b>Tap: backpack<br>Hold: action wheel</div><div><b>D-pad</b>▲ map ▼ medkit ◀ reload ▶ lock</div><div><b>Menus</b>L stick cursor, ✕ click, □ right-click, ○ back</div></div></div>`;
+<div><h3>Driving</h3><div><b>R2 / L2</b>Throttle / brake</div><div><b>L stick</b>Steer</div><div><b>✕</b>Handbrake</div><div><b>○</b>Nitro</div><div><b>□</b>Fly (thrusters)</div><div><b>▲</b>Horn</div><div><b>△</b>Get out</div><div><b>R1</b>Shoot</div><div><b>□ in a plane</b>Bombs / rockets</div></div>
+<div><h3>On foot</h3><div><b>R2 or R1</b>Shoot / punch</div><div><b>L2</b>Grappling hook</div><div><b>✕</b>Jump, parachute</div><div><b>○</b>Sprint</div><div><b>□</b>Punch</div><div><b>△</b>Get in</div><div><b>▲</b>Map</div></div>
+<div><h3>Anywhere</h3><div><b>L1</b>Tap: next weapon · hold: weapon wheel</div><div><b>${TPAD}</b>${ds ? 'Tap: map · hold: action wheel' : 'Tap: backpack · hold: action wheel'}</div>${ds ? '<div><b>Create</b>Backpack</div>' : ''}<div><b>R3</b>Camera</div><div><b>D-pad</b>▼ medkit ◀ reload / flip ▶ lock car</div><div><b>Options</b>Pause</div></div>
+<div><h3>Wheels (game paused)</h3><div><b>Stick</b>Point at a slice</div><div><b>✕</b>Pick, or open a group</div><div><b>Let go</b>Picks what you point at</div><div><b>○</b>Back a level, or close</div></div>
+<div><h3>Big map</h3>${ds ? '<div><b>Touchpad</b>Move the cursor</div>' : ''}<div><b>L stick</b>Move the map</div><div><b>R stick</b>Zoom</div><div><b>✕</b>Click</div><div><b>□</b>Right-click (GPS pin)</div><div><b>△</b>Find yourself</div><div><b>○</b>Close</div></div>
+<div><h3>Menus</h3><div><b>L stick${ds ? ' / pad' : ''}</b>Cursor</div><div><b>D-pad</b>Jump between buttons</div><div><b>R stick</b>Scroll</div><div><b>✕ / □</b>Click / right-click</div><div><b>○</b>Back</div></div></div>`;
     ui.panel.innerHTML = `<h2>Controller</h2><div class="hp-st"></div><div class="hp-diag"></div>
 <div class="hp-row"><span>Rumble<small>How hard it shakes</small></span><input type="range" min="0" max="100" step="10" data-k="rumble"></div>
 <div class="hp-row"><span>Steering weight<small>How much harder it is to turn at speed (0: the stick as it is)</small></span><input type="range" min="0" max="100" step="10" data-k="steer"></div>
@@ -667,6 +772,7 @@ ${KEYS_HTML}
     for (let i = 0; i < NB; i++) if (RAW.b[i] > 0.1) on.push(BN[i] + (i === 6 || i === 7 ? ' ' + RAW.b[i].toFixed(2) : ''));
     const src = RAW.src === 'ds' ? `PS5 controller, ${DS.bt ? 'Bluetooth' : 'USB'}, ${DS.simple ? 'basic' : 'full'} reports` : RAW.ok ? RAW.name + ' (through the browser)' : 'nothing';
     el.textContent = `Reading:   ${src}` + (DS.dev ? `\nReports:   ${DS.nIn} so far, last 0x${DS.lastId.toString(16).padStart(2, '0')} (${DS.lastLen} bytes)${DS.feat ? ', ' + DS.feat : ''}` : '') +
+      (RAW.src === 'ds' ? `\nTouchpad:  ${!TP.ok ? 'no finger data in basic reports' : TP.on ? `finger at ${TP.x}, ${TP.y}` : 'no finger'}` : '') +
       `\nPressed:   ${on.join('  ') || '(nothing)'}\nSticks:    L${f(RAW.axes[0])}${f(RAW.axes[1])}   R${f(RAW.axes[2])}${f(RAW.axes[3])}` +
       `\nGame gets: steer${f(OUT.axes[0])}  throttle ${OUT.buttons[7].value.toFixed(2)}  brake ${OUT.buttons[6].value.toFixed(2)}   (${S.mode === 'menu' ? 'menu: the left stick is a mouse' : S.mode})`;
     setTimeout(diag, 200);
@@ -674,13 +780,26 @@ ${KEYS_HTML}
   addEventListener('keydown', e => { if (!ui.panel.hidden && e.code === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); closePanel(); } }, true);
 
   // the game's prompts ("F Get in") with the controller's buttons instead, while you're on the controller
-  const GLYPH = { F: '△', E: '△', R: '◀', Q: 'R1', Space: '✕', X: '▼', M: '▲', L: '▶', Tab: 'Touchpad', C: 'R3' };
+  function glyph(k) {   // (the key letters the game puts in its prompts)
+    const m = S.mode, ds = isDSpad();
+    switch (k) {
+      case 'F': case 'E': return '△';
+      case 'Q': return m === 'foot' ? 'R2' : 'R1';
+      case 'Space': case 'Shift': return m === 'plane' ? null : k === 'Space' ? '✕' : '○';   // (in the air those two are the left stick)
+      case 'R': return '◀'; case 'X': return '▼'; case 'L': return '▶'; case 'C': return 'R3';
+      case 'M': return ds ? 'Touchpad' : '▲';
+      case 'Tab': return ds ? 'Create' : 'View';
+      case 'B': return m === 'plane' ? '□' : null;
+    }
+    return null;
+  }
   let glyphOn = false;
   function glyphs() {
     const p = $('prompt'); if (!p) return;
     const want = cfg.glyphs && live;
     for (const k of p.querySelectorAll('kbd')) {
-      if (want && !k.dataset.hp && GLYPH[k.textContent.trim()]) { k.dataset.hp = k.textContent; k.textContent = GLYPH[k.textContent.trim()]; k.classList.add('hp-g'); }
+      const g = want && !k.dataset.hp ? glyph(k.textContent.trim()) : null;
+      if (g) { k.dataset.hp = k.textContent; k.textContent = g; k.classList.add('hp-g'); }
       else if (!want && k.dataset.hp) { k.textContent = k.dataset.hp; delete k.dataset.hp; k.classList.remove('hp-g'); }
     }
     glyphOn = want;
@@ -695,7 +814,7 @@ ${KEYS_HTML}
   requestAnimationFrame(frame);
   window.__hpad = {
     v: V, settings: openPanel, connect: connectDS, trig: TRIG,
-    stats: () => ({ live, src: RAW.src, name: RAW.name, mode: S.mode, overlay: S.overlay && S.overlay.k, kmh: S.kmh, hp: S.hp, wpn: S.wpn, mag: S.mag, stars: S.stars, wheel: WH.open, sel: WH.sel, items: WH.items.map(i => i.label),
+    stats: () => ({ live, src: RAW.src, name: RAW.name, mode: S.mode, overlay: S.overlay && S.overlay.k, kmh: S.kmh, hp: S.hp, wpn: S.wpn, mag: S.mag, stars: S.stars, wheel: WH.open, sel: WH.sel, items: WH.items.map(i => i.label), level: WH.title, paused: WH.paused, touch: { ok: TP.ok, on: TP.on },
       cursor: CU.on ? [Math.round(CU.x), Math.round(CU.y)] : null, steer: OUT.axes[0], held: [...held.keys()], ds: DS.dev ? { bt: DS.bt, v2: DS.v2, big: DS.big, small: DS.small, R: DS.R, L: DS.L, rgb: DS.rgb, leds: DS.leds, simple: DS.simple, err: DS.err } : null, cfg: Object.assign({}, cfg) }),
     _out: OUT, _ds: DS, _report: dsReport
   };
