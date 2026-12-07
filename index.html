@@ -47,21 +47,21 @@
 <body>
 <header>
   <h1>Havoc City <span>Mods</span></h1>
-  <div class="sub">Drag a mod onto your bookmarks bar once. It always loads the newest version from GitHub, so you never need to reinstall.</div>
+  <div class="sub">Drag the Mods button onto your bookmarks bar once. In the game, it opens a menu to pick your mods and open their menus. It always loads the newest versions from GitHub, so you never need to reinstall.</div>
 </header>
 <main>
   <section class="how">
     <div><b>1. Show your bookmarks bar</b>Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> (<kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> on Mac).</div>
-    <div><b>2. Drag a red button onto it</b>One mod, or "All mods" to get everything in one bookmark.</div>
-    <div><b>3. Open the game, click the bookmark</b>Only click it on the <a id="gameLink" href="https://gooberguy811-del.github.io/havoc-city/">Havoc City</a> page. It does nothing anywhere else.</div>
-    <div><b>Want it automatic?</b>The <a id="extLink" href="#">Chrome extension</a> loads your mods every time the game opens.</div>
+    <div><b>2. Drag "Mods" onto it</b>That's the mod menu. Or drag a single mod's button to load just that one.</div>
+    <div><b>3. Open the game, click the bookmark</b>Only on the <a id="gameLink" href="https://gooberguy811-del.github.io/havoc-city/">Havoc City</a> page. Tick mods to load them; they load straight away next time. <kbd>F2</kbd> opens the menu again.</div>
+    <div><b>Want it automatic?</b>The <a id="extLink" href="#">Chrome extension</a> loads your mods as the game opens, and has the same menu behind its toolbar button.</div>
   </section>
   <div class="bar">
     <input id="q" type="search" placeholder="Search mods" aria-label="Search mods">
     <span class="count" id="count"></span>
   </div>
   <div class="grid" id="grid"><div class="msg">Loading mods...</div></div>
-  <footer>Mods come from <a id="repoLink" href="#">the GitHub repo</a>. Each card's "View code" shows exactly what a bookmark runs.</footer>
+  <footer>Mods come from <a id="repoLink" href="#">the GitHub repo</a>. Each card's "View code" shows exactly what a bookmark runs. Making a mod? Every mod here runs on the <a id="apiLink" href="#">Havoc Mod API</a>.</footer>
 </main>
 <div class="toast" id="toast"></div>
 <script>
@@ -82,7 +82,7 @@
   else if (data.repo) [user, repo] = data.repo.split('/');
   const raw = user ? 'https://raw.githubusercontent.com/' + user + '/' + repo + '/' + branch + '/' : new URL('.', location.href).href;
   const gh = user ? 'https://github.com/' + user + '/' + repo : null;
-  if (gh) { $('repoLink').href = gh; $('extLink').href = gh + '#option-1-chrome-extension-loads-mods-automatically'; }
+  if (gh) { $('repoLink').href = gh; $('extLink').href = gh + '#option-1-chrome-extension-loads-mods-automatically'; $('apiLink').href = gh + '/blob/' + branch + '/API.md'; }
   if (data.game) $('gameLink').href = data.game;
 
   const mark = only => 'javascript:(async()=>{const B=' + JSON.stringify(raw).replace(/"/g, "'") + ';window.__HAVOC_MODS_BASE=B;' +
@@ -98,15 +98,16 @@
     const b = el('div', 'body'), t = el('div', 'title');
     t.append(el('h2', null, m.name));
     if (m.version) t.append(el('span', 'ver', 'v' + m.version));
-    if (!all && m.default === false) t.append(el('span', 'off', 'not in "All mods"'));
+    if (!all && m.default === false) t.append(el('span', 'off', 'off until you tick it'));
     b.append(t, el('div', 'desc', m.description || ''));
     if (m.howto) b.append(el('div', 'use', m.howto));
     const row = el('div', 'row');
-    const a = el('a', 'drag', all ? 'All mods' : m.name);
+    const a = el('a', 'drag', all ? 'Mods' : m.name);
     a.href = mark(all ? null : m.id); a.title = 'Drag me to your bookmarks bar';
     a.addEventListener('click', e => { e.preventDefault(); toast('Drag this button onto your bookmarks bar'); });
     const copy = el('button', null, 'Copy');
     copy.title = 'Copy the bookmark address, for making the bookmark by hand';
+    if (!all) a.title = 'Drag me to your bookmarks bar: loads the mod API, then just this mod';
     copy.addEventListener('click', async () => { try { await navigator.clipboard.writeText(a.href); toast('Copied. Paste it as a new bookmark\'s URL.'); } catch (e) { prompt('Copy this as the bookmark URL:', a.href); } });
     row.append(a, copy);
     if (!all && gh && m.file) { const v = el('a', 'small', 'View code'); v.href = gh + '/blob/' + branch + '/' + m.file; v.target = '_blank'; row.append(v); }
@@ -115,7 +116,7 @@
     return c;
   }
   const grid = $('grid'); grid.textContent = '';
-  if (mods.length) grid.append(card({ name: 'All mods', description: 'Every mod that is switched on by default, in one bookmark. New mods added to the repo show up in it automatically.', howto: 'Includes: ' + (mods.filter(m => m.default !== false).map(m => m.name).join(', ') || 'nothing yet') }, true));
+  if (mods.length) grid.append(card({ name: 'Mods: the mod menu', image: 'images/mods-menu.jpg', description: 'One bookmark for everything. Click it in the game: your ticked mods load, and a menu lists every mod, to tick more and to open each mod\'s own menu. New mods added to the repo show up in it by themselves.', howto: 'Ticked to start with: ' + (mods.filter(m => m.default !== false).map(m => m.name).join(', ') || 'nothing yet') + '. F2 in the game opens the menu again.' }, true));
   for (const m of mods) grid.append(card(m, false));
   const filter = () => {
     const q = $('q').value.trim().toLowerCase(); let n = 0;

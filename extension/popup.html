@@ -1,13 +1,16 @@
 <!doctype html>
 <html><head><meta charset="utf-8"><link rel="stylesheet" href="popup.css"></head>
 <body>
-  <h1>Havoc City mods</h1>
-  <label class="lbl" for="base">Mod repo (GitHub link)</label>
-  <div class="row"><input id="base" spellcheck="false" placeholder="https://github.com/you/havoc-mods"><button id="saveBase">Save</button></div>
+  <header><h1>Havoc City mods</h1><span id="api" class="api"></span></header>
+  <div id="game" class="game"></div>
   <div id="status" class="status"></div>
   <div id="mods"></div>
-  <button id="reload" class="wide">Reload the game to apply</button>
-  <p class="foot">Mods load from GitHub each time the game opens, so new versions arrive on their own.</p>
+  <details id="repo"><summary>Mod repo</summary>
+    <label class="lbl" for="base">GitHub link of the repo your mods come from</label>
+    <div class="row"><input id="base" spellcheck="false" placeholder="https://github.com/you/havoc-mods"><button id="saveBase">Save</button></div>
+  </details>
+  <button id="reload" class="wide">Reload the game</button>
+  <p class="foot">Ticked mods load every time the game opens, always the newest version from GitHub. F2 in the game opens the same list.</p>
   <script src="shared.js"></script>
   <script src="popup.js"></script>
 </body></html>

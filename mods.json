@@ -2,11 +2,15 @@
   "repo": "JJNeep/havoc-mods",
   "branch": "main",
   "game": "https://gooberguy811-del.github.io/havoc-city/",
+  "api": {
+    "file": "api.js",
+    "version": "1.0"
+  },
   "mods": [
     {
       "id": "havoc-replay",
       "name": "Havoc Replay",
-      "version": "2.4",
+      "version": "2.5",
       "file": "mods/havoc-replay.js",
       "description": "Instant replay, unlimited recording, free and orbit cameras, slow-mo, save and open replay files. Press ` in game.",
       "default": true,
@@ -22,7 +26,7 @@
     {
       "id": "havoc-gps",
       "name": "Havoc GPS",
-      "version": "1.0",
+      "version": "1.1",
       "file": "mods/havoc-gps.js",
       "description": "Sat-nav for the real Perth map: search suburbs, streets, shops and landmarks, or right-click the big map. Routes on the real roads (one-way streets too) with turn-by-turn directions, a line on the road and the minimap, and it routes you to job markers on its own.",
       "default": true,
@@ -38,7 +42,7 @@
     {
       "id": "havoc-pad",
       "name": "Havoc Pad",
-      "version": "1.3",
+      "version": "1.4",
       "file": "mods/havoc-pad.js",
       "description": "Controller support built for the PS5 DualSense: rumble, adaptive triggers (the throttle stiffens with speed, guns click), the light bar, steering that gets heavier with speed, wheels that pause the game while you pick, the touchpad as a trackpad on the map, and the game's sound on the controller's speaker (USB cable, with its own volume). Other controllers get everything but the triggers, light bar, trackpad and speaker.",
       "default": true,

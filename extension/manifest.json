@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Havoc City Mod Loader",
-  "version": "1.0.0",
-  "description": "Loads your Havoc City mods from GitHub every time the game opens. Always the latest version.",
+  "name": "Havoc City Mods",
+  "version": "2.0.0",
+  "description": "Loads the Havoc Mod API and your Havoc City mods as the game opens, always the latest from GitHub. Pick mods and open their menus from here.",
   "permissions": [
     "storage"
   ],
@@ -27,7 +27,7 @@
       "js": [
         "content.js"
       ],
-      "run_at": "document_idle"
+      "run_at": "document_start"
     },
     {
       "matches": [
@@ -52,7 +52,7 @@
       "js": [
         "content.js"
       ],
-      "run_at": "document_idle"
+      "run_at": "document_start"
     }
   ],
   "action": {

@@ -4,21 +4,29 @@
 // you pick, the touchpad as a trackpad on the map, the game's sound on the controller's speaker (USB), and a cursor for
 // every menu. Other controllers (Xbox and the like) get everything except the triggers, the light bar, the trackpad and the
 // speaker.
-// The DualSense extras need Chrome or Edge on a computer, and one click on "Turn on" the first time (the browser asks
+// Runs on the Havoc Mod API (api.js). The DualSense extras need Chrome or Edge on a computer, and one click on "Turn on" the first time (the browser asks
 // which controller to use). The game itself never knows: it just sees a better-behaved gamepad.
-(() => {
+// Needs the Havoc Mod API (api.js): the Mods bookmark, the extension and the single-mod bookmarks bring it first;
+// loaded any other way, this fetches it before going on.
+(main => {
+  if (window.HavocMods) return main(window.HavocMods);
+  const base = window.__HAVOC_MODS_BASE || 'https://raw.githubusercontent.com/JJNeep/havoc-mods/main/';
+  const p = window.__havocModsApiP || (window.__havocModsApiP = fetch(base + 'api.js?t=' + Date.now(), { cache: 'no-store' })
+    .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+    .then(code => { if (window.HavocMods) return; const s = document.createElement('script'); s.textContent = code + '\n//# sourceURL=havoc-mods-api.js'; (document.head || document.documentElement).appendChild(s); s.remove(); }));
+  p.then(() => main(window.HavocMods), e => { console.error('[havoc-mods] could not load the mod API', e); alert('This Havoc City mod needs the Havoc Mod API, and it could not be downloaded.'); });
+})(api => {
   'use strict';
-  const V = 3;
+  const V = 4;
   if (window.__hpad) { if (window.__hpad.v === V) window.__hpad.settings(); else alert('An older Havoc Pad is still running on this page. Refresh the page, then load it again.'); return; }
   const clamp = (v, a, b) => v < a ? a : v > b ? b : v, lerp = (a, b, t) => a + (b - a) * t, TAU = Math.PI * 2;
   const now = () => performance.now();
-  const cfg = Object.assign({ rumble: 0.8, steer: 0.6, triggers: true, light: true, glyphs: true, helped: false, snd: 'off', sndVol: 0.7 },
-    (() => { try { return JSON.parse(localStorage.getItem('hpad.cfg')) || {}; } catch (e) { return {}; } })());
-  const saveCfg = () => { try { localStorage.setItem('hpad.cfg', JSON.stringify(cfg)); } catch (e) { } };
+  const cfg = api.store('hpad.cfg', { rumble: 0.8, steer: 0.6, triggers: true, light: true, glyphs: true, helped: false, snd: 'off', sndVol: 0.7 });
+  const saveCfg = () => cfg.save();
   const $ = id => document.getElementById(id);
   // the controller's speaker: where the game's sound is copied from, the second output aimed at the controller, and
   // what's been asked of the controller itself (hw: reports still to carry the speaker set-up; hp: headphones in its jack)
-  const SND = { src: null, seen: new WeakMap(), tap: null, msd: null, out: null, an: null, sink: '', label: '', gameMuted: false, status: '', busy: false, hp: false, hw: 0 };
+  const SND = { src: null, tap: null, msd: null, out: null, an: null, sink: '', label: '', gameMuted: false, status: '', busy: false, hp: false, hw: 0 };
   const shown = el => !!el && !el.hidden && el.getClientRects().length > 0;   // (works for fixed-position panels too)
 
   // =====================================================================
@@ -191,14 +199,11 @@
   // =====================================================================
   const S = { mode: 'menu', modeT: 0, overlay: null, kmh: 0, hp: 1, nitro: 0, gear: '', wpn: '', mag: -1, reloading: false, stars: 0, hist: [], t: 0, lastHp: 1, lastGear: '', lastWpn: '', lastMag: -1, scan: 0 };
   // the menus the left stick works as a mouse in: the topmost one that's open
-  const OVERLAYS = [['gps', () => document.querySelector('#hgps .hg-panel')], ['pad', () => $('hpadPanel')], ['replay', () => { const h = $('hcr'); return h ? [...h.querySelectorAll('.menu, .bar')].find(shown) : null; }],
-    ['settings', () => $('settings')], ['friends', () => $('friends')], ['inv', () => $('inv')], ['jobs', () => $('jobs')], ['quests', () => $('qboard')], ['bench', () => $('bench')],
-    ['map', () => $('bigmap')], ['pause', () => $('pause')], ['garage', () => $('garage')], ['menu', () => $('menu')]];
   function readGame() {
     const t = now();
     if (t > S.scan) {   // which menu is open (layout reads, so a few times a second)
-      S.scan = t + 120; S.overlay = null;
-      for (const [k, f] of OVERLAYS) { const el = f(); if (el && shown(el)) { S.overlay = { k, el }; break; } }
+      S.scan = t + 120;
+      const o = api.game.overlay(); S.overlay = o ? { k: o.key, el: o.el } : null;   // (the game's menus, every mod's, and the Mods menu)
       const st = $('stars'); S.stars = st ? st.querySelectorAll('svg.on').length : 0;
       // the hotbar has only pictures: learn each one's name from the weapon panel while it's in your hands
       const on = document.querySelector('#hotbar .islot.on'), wn = $('wpnName');
@@ -229,20 +234,7 @@
   } catch (e) { console.warn('[havoc-pad] could not take over getGamepads', e); }
 
   // keys for the things the game only has on the keyboard
-  const held = new Map();
-  const KEYCHAR = { Space: ' ', Tab: 'Tab', Escape: 'Escape', Slash: '/', Backquote: '`' };
-  function key(code, on) {
-    if (!!held.get(code) === on) return;
-    if (on) held.set(code, now()); else held.delete(code);
-    const k = KEYCHAR[code] || (code.startsWith('Key') ? code.slice(3).toLowerCase() : code.startsWith('Digit') ? code.slice(5) : code);
-    const tgt = document.activeElement && document.activeElement !== document.body && !/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName) ? document.activeElement : document.body;
-    tgt.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code, key: k, bubbles: true, cancelable: true, composed: true }));
-  }
-  function tap(code) { key(code, true); setTimeout(() => key(code, false), 70); }
-  function keepHeld() {   // a held key is said again now and then, in case the game dropped it (it clears keys when the window blurs)
-    const t = now(); for (const [code, t0] of held) if (t - t0 > 300) { held.set(code, t); const tgt = document.body; tgt.dispatchEvent(new KeyboardEvent('keydown', { code, key: KEYCHAR[code] || code, repeat: true, bubbles: true, cancelable: true })); }
-  }
-  function releaseAll() { for (const code of [...held.keys()]) key(code, false); }
+  const { key, tap, releaseAll } = api.input;
 
   // ---- steering: the faster you go, the less a full push of the stick turns, and the slower the wheel can swing
   const ST = { cur: 0 };
@@ -377,7 +369,7 @@
     grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z', car: 'M5 11l2-5h10l2 5M3 11h18v6H3zM6 17v2M18 17v2M7 14h.01M17 14h.01', door: 'M6 3h10v18H6zM16 3l3 2v14l-3 2M12 12h1',
     pause: 'M8 5v14M16 5v14', carrot: 'M14 7L5 19l12-9zM14 7l3-4M15 8l5-1', more: 'M5 10a2 2 0 100 4 2 2 0 000-4zM12 10a2 2 0 100 4 2 2 0 000-4zM19 10a2 2 0 100 4 2 2 0 000-4z'
   };
-  const svgI = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${ICON[n]}"/></svg>`;
+  const svgI = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${ICON[n] || esc(n)}"/></svg>`;   // (a name of ours, or a mod's own path)
   const nameCache = (() => { try { return JSON.parse(localStorage.getItem('hpad.names')) || {}; } catch (e) { return {}; } })();
   const iconKey = url => url ? url.length + ':' + url.slice(-40) : '';
   const saveNames = () => { try { localStorage.setItem('hpad.names', JSON.stringify(nameCache)); } catch (e) { } };
@@ -429,33 +421,26 @@
       ]),
       group('Extras', 'more', () => {
         const x = [it('Camera', 'cam', () => tap('KeyC')), it('Clear debris', 'broom', () => tap('KeyZ'))];
-        if (window.__hgps) x.push(it('GPS', 'pin', () => window.__hgps.open(), { note: 'search' }));
-        if (window.__hcr) x.push(it('Replay', 'film', () => window.__hcr.toggle()));
+        for (const m of api.mods()) if (m.id !== 'havoc-pad' && m.menu) x.push(it(m.short || m.name.replace(/^Havoc\s+/, ''), m.icon || 'more', () => api.openMenu(m.id)));   // every mod with a menu
+        x.push(it('Mods', 'grid', () => api.menu.open(), { note: 'load more' }));
         x.push(it('Controller', 'pad', () => openPanel(), { note: 'settings' }));
         return x;
       })
     ];
   }
-  // pausing: the game's own pause, with its menu kept out of sight
-  function pauseGame() {
-    const p = $('pause'), b = $('pauseBtn'); if (!p || !b || !p.hidden) return false;
-    b.click(); if (p.hidden) return false;
-    p.hidden = true; return true;
-  }
-  function resumeGame() { const r = $('resumeBtn'); if (r) r.click(); }
   function openWheel(kind, btn) {
     const items = kind === 'wpn' ? weaponItems() : kind === 'shop' ? shopItems() : actionItems();
     if (!items.length) { toast(kind === 'shop' ? 'Nothing for sale here' : 'Nothing on your hotbar'); return; }
     releaseAll();
     Object.assign(WH, { open: kind, items, btn, t0: now(), moved: false, holding: true, stack: [], title: kind === 'act' ? 'Actions' : kind === 'shop' ? 'Shop' : 'Weapons', sel: -1 });
     if (kind === 'wpn') WH.sel = Math.max(0, items.findIndex(x => x.on));
-    WH.paused = pauseGame();
+    WH.paused = api.game.pause({ quiet: true });   // (its pause menu kept out of sight)
     drawWheel(true); ui.wheel.hidden = false; ui.shade.hidden = false;
   }
   function closeWheel(apply) {
     if (!WH.open) return; const it = apply ? WH.items[WH.sel] : null;
     WH.open = null; WH.stack = []; WH.holding = false; ui.wheel.hidden = true; ui.shade.hidden = true;
-    if (WH.paused) { WH.paused = false; resumeGame(); }
+    if (WH.paused) { WH.paused = false; api.game.resume(); }
     if (it && it.go && !it.on && !it.dim) setTimeout(() => it.go(), 30);   // (picking the gun you're holding would put it away)
   }
   function pick() {   // the slice you're pointing at: a group opens its wheel, a thing gets done
@@ -642,7 +627,6 @@
     } else {
       cursorLeave(); TP.dx = TP.dy = 0; play(dt, t);
     }
-    keepHeld();
     const [big, small] = haptics(dt); output(big, small);
   }
   function play(dt, t) {
@@ -688,23 +672,9 @@
   //  controller, in mono (the speaker plays one channel). Chrome only lists other speakers to a page that may use
   //  a microphone, so it asks for that once; the microphone is let go straight away, nothing is recorded.
   // =====================================================================
-  // finding the game's sound: its last node before the speakers if we're here first, else the gain every sound feeds
-  (function hookAudio() {
-    if (!window.AudioNode) return;
-    const P = AudioNode.prototype, orig = P.connect; if (orig.__hpad) return;
-    const wrapped = function (dst) {
-      const r = orig.apply(this, arguments);
-      try {
-        if (!SND.src && dst instanceof AudioNode && this.context !== (SND.out || {})) {
-          if (dst instanceof AudioDestinationNode) adopt(this);
-          else if (dst instanceof GainNode) { const n = (SND.seen.get(dst) || 0) + 1; SND.seen.set(dst, n); if (n >= 3) adopt(dst); }
-        }
-      } catch (e) { }
-      return r;
-    };
-    wrapped.__hpad = true; P.connect = wrapped;
-  })();
-  function adopt(node) { SND.src = node; SND.seen = new WeakMap(); if (cfg.snd !== 'off') sndStart(false); }
+  // the game's sound: the API finds it (its last node before the speakers if it was here first, else the gain every sound feeds)
+  function adopt(node) { SND.src = node; if (cfg.snd !== 'off') sndStart(false); }
+  api.audio.onReady(adopt);
   const sndSay = t => { SND.status = t; const el = ui.panel && ui.panel.querySelector('.hp-sndst'); if (el) el.textContent = t; };
   async function findSpeaker(ask) {
     const md = navigator.mediaDevices; if (!md || !md.enumerateDevices) { sndSay('This browser can\'t pick a speaker'); return null; }
@@ -737,7 +707,7 @@
       }
       SND.tap.gain.value = cfg.sndVol;
       if (!SND.out) {
-        const out = SND.out = new AudioContext({ latencyHint: 'interactive' });
+        const out = SND.out = new AudioContext({ latencyHint: 'interactive' }); api.audio.ignore(out);
         SND.an = out.createAnalyser(); SND.an.fftSize = 512;
         out.createMediaStreamSource(SND.msd.stream).connect(SND.an); SND.an.connect(out.destination);   // (an analyser passes the sound through)
       }
@@ -925,7 +895,9 @@ ${KEYS_HTML}
     v: V, settings: openPanel, connect: connectDS, trig: TRIG,
     stats: () => ({ live, src: RAW.src, name: RAW.name, mode: S.mode, overlay: S.overlay && S.overlay.k, kmh: S.kmh, hp: S.hp, wpn: S.wpn, mag: S.mag, stars: S.stars, wheel: WH.open, sel: WH.sel, items: WH.items.map(i => i.label), level: WH.title, paused: WH.paused, touch: { ok: TP.ok, on: TP.on },
       snd: { mode: cfg.snd, vol: cfg.sndVol, src: !!SND.src, sink: SND.sink, label: SND.label, status: SND.status, out: SND.out ? SND.out.state : null, level: sndLevel(), gameMuted: SND.gameMuted, mono: SND.tap ? SND.tap.channelCount : 0, gain: SND.tap ? SND.tap.gain.value : null, hp: SND.hp, hw: SND.hw },
-      cursor: CU.on ? [Math.round(CU.x), Math.round(CU.y)] : null, steer: OUT.axes[0], held: [...held.keys()], ds: DS.dev ? { bt: DS.bt, v2: DS.v2, big: DS.big, small: DS.small, R: DS.R, L: DS.L, rgb: DS.rgb, leds: DS.leds, simple: DS.simple, err: DS.err } : null, cfg: Object.assign({}, cfg) }),
+      cursor: CU.on ? [Math.round(CU.x), Math.round(CU.y)] : null, steer: OUT.axes[0], held: api.input.held(), ds: DS.dev ? { bt: DS.bt, v2: DS.v2, big: DS.big, small: DS.small, R: DS.R, L: DS.L, rgb: DS.rgb, leds: DS.leds, simple: DS.simple, err: DS.err } : null, cfg: Object.assign({}, cfg) }),
     _out: OUT, _ds: DS, _report: dsReport
   };
-})();
+  api.register({ id: 'havoc-pad', name: 'Havoc Pad', short: 'Controller', version: '1.4', menu: openPanel, overlay: '#hpadPanel', icon: ICON.pad,
+    keys: [['Touchpad', 'map (hold: action wheel)'], ['L1', 'weapons (hold)']] });
+});

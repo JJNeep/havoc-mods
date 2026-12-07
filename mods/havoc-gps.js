@@ -1,16 +1,25 @@
-// Havoc GPS: sat-nav for Havoc City's real Perth map.
+// Havoc GPS: sat-nav for Havoc City's real Perth map. Runs on the Havoc Mod API (api.js).
 // Press / in game to search for a suburb, street, shop or landmark, or right-click the big map (M) to drop a pin.
 // The route follows the real roads (one-way streets included) and shows on the minimap, the big map and the road itself,
 // with turn-by-turn directions and street names. It also routes you to job and mission markers on its own.
-(() => {
+// Needs the Havoc Mod API (api.js): the Mods bookmark, the extension and the single-mod bookmarks bring it first;
+// loaded any other way, this fetches it before going on.
+(main => {
+  if (window.HavocMods) return main(window.HavocMods);
+  const base = window.__HAVOC_MODS_BASE || 'https://raw.githubusercontent.com/JJNeep/havoc-mods/main/';
+  const p = window.__havocModsApiP || (window.__havocModsApiP = fetch(base + 'api.js?t=' + Date.now(), { cache: 'no-store' })
+    .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+    .then(code => { if (window.HavocMods) return; const s = document.createElement('script'); s.textContent = code + '\n//# sourceURL=havoc-mods-api.js'; (document.head || document.documentElement).appendChild(s); s.remove(); }));
+  p.then(() => main(window.HavocMods), e => { console.error('[havoc-mods] could not load the mod API', e); alert('This Havoc City mod needs the Havoc Mod API, and it could not be downloaded.'); });
+})(api => {
   'use strict';
-  const V = 1;
+  const V = 2;
   if (window.__hgps) { if (window.__hgps.v === V) window.__hgps.open(); else alert('An older Havoc GPS is still running on this page. Refresh the page, then load it again.'); return; }
   const T = window.THREE;
   const TAU = Math.PI * 2, wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), clamp = (v, a, b) => v < a ? a : v > b ? b : v;
   const COL = '#c06bff';
-  const cfg = Object.assign({ line: true, arrow: false, voice: false, follow: true }, (() => { try { return JSON.parse(localStorage.getItem('hgps.cfg')) || {}; } catch (e) { return {}; } })());
-  const saveCfg = () => { try { localStorage.setItem('hgps.cfg', JSON.stringify(cfg)); } catch (e) { } };
+  const cfg = api.store('hgps.cfg', { line: true, arrow: false, voice: false, follow: true });
+  const saveCfg = () => cfg.save();
 
   // =====================================================================
   //  MAP DATA: read from the game page itself (the roads Perth is built from), decoded off the main thread
@@ -493,11 +502,9 @@
       ui.arrow.hidden = false;
     } else if (ui.arrow) ui.arrow.hidden = true;
   }
-  const prevOBR = T && T.Scene.prototype.onBeforeRender;
-  if (T) T.Scene.prototype.onBeforeRender = function (r, sc, c) {
+  api.three.onRender(function (r, sc, c) {   // (before each scene is drawn)
     try { if (mmFrame && c && c.isPerspectiveCamera) { mmFrame = false; if (scene !== this) attach(this); cam = c; worldFrame(); } } catch (err) { console.error('[havoc-gps]', err); }
-    return prevOBR.apply(this, arguments);
-  };
+  });
 
   // =====================================================================
   //  VOICE
@@ -723,5 +730,7 @@
     go: (x, z, name) => setDest({ x, z, name: name || 'Pin', kind: 'user' }), clear: () => clearRoute(), search: q => M ? search(q) : [],
     stats: () => ({ world: !!scene, cam: !!cam, ribbon: !!(W.ribbon && W.ribbon.parent), loaded: !!M, err: loadErr && loadErr.message, osm: ME.isOSM, me: { x: +ME.x.toFixed(1), z: +ME.z.toFixed(1), h: ME.h, mode: ME.mode, spd: +ME.spd.toFixed(1) }, dest, route: R && { total: Math.round(R.total), left: Math.round(R.total - prog.s), off: +prog.off.toFixed(1), i: prog.i, n: R.n, steps: R.steps.map(q => [Math.round(q.s), q.text]) }, open, cfg: Object.assign({}, cfg) })
   };
+  api.register({ id: 'havoc-gps', name: 'Havoc GPS', short: 'GPS', version: '1.1', menu: openPanel, overlay: '#hgps .hg-panel',
+    icon: 'M12 21s-7-7-7-12a7 7 0 0114 0c0 5-7 12-7 12zM12 7a2 2 0 100 4 2 2 0 000-4z', keys: [['Slash', 'search'], ['Right-click', 'the big map for a pin']] });
   toast('Havoc GPS ready: press / to search');
-})();
+});

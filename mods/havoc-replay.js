@@ -1,13 +1,23 @@
-// Havoc City replay mod (bookmarklet). Always records the last 30 s of the world; press ` to open the replay.
+// Havoc City replay mod. Runs on the Havoc Mod API (api.js). Always records the last 30 s of the world; press ` to open the replay.
 // Save writes a .hcr file (full copy of the world at the first frame + every change after it); Open plays one back.
-(() => {
+// Needs the Havoc Mod API (api.js): the Mods bookmark, the extension and the single-mod bookmarks bring it first;
+// loaded any other way, this fetches it before going on.
+(main => {
+  if (window.HavocMods) return main(window.HavocMods);
+  const base = window.__HAVOC_MODS_BASE || 'https://raw.githubusercontent.com/JJNeep/havoc-mods/main/';
+  const p = window.__havocModsApiP || (window.__havocModsApiP = fetch(base + 'api.js?t=' + Date.now(), { cache: 'no-store' })
+    .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+    .then(code => { if (window.HavocMods) return; const s = document.createElement('script'); s.textContent = code + '\n//# sourceURL=havoc-mods-api.js'; (document.head || document.documentElement).appendChild(s); s.remove(); }));
+  p.then(() => main(window.HavocMods), e => { console.error('[havoc-mods] could not load the mod API', e); alert('This Havoc City mod needs the Havoc Mod API, and it could not be downloaded.'); });
+})(api => {
   'use strict';
-  if (window.__hcr) { if (window.__hcr.v === 4) window.__hcr.toggle(); else alert('An older Havoc Replay is still running on this page. Refresh the page, then click the bookmark again.'); return; }
+  if (window.__hcr) { if (window.__hcr.v === 5) window.__hcr.toggle(); else alert('An older Havoc Replay is still running on this page. Refresh the page, then click the bookmark again.'); return; }
   const T = window.THREE;
   if (!T || !T.Scene) { alert('Havoc Replay: open Havoc City first (three.js not found on this page).'); return; }
 
   const HZ = 30, LENS = [15, 30, 60, 120, 300];   // samples per second; instant-replay lengths to pick from
-  let instLen = +localStorage.getItem('hcr.len') || 30, recMode = 'instant', recStart = 0, clip = null, menuOpen = false, menuPaused = false, pauseVis = '';
+  const rcfg = api.store('hcr.cfg', { len: +localStorage.getItem('hcr.len') || 30 });
+  let instLen = rcfg.len, recMode = 'instant', recStart = 0, clip = null, menuOpen = false, menuPaused = false, pauseVis = '';
   const $ = id => document.getElementById(id);
   const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
   const mkSess = () => ({ scene: null, E: new Map(), BE: new Map(), ME: new Map(), LT: new Set(), frames: [], ord: [] });
@@ -26,7 +36,7 @@
   const view = { p: V(), q: new T.Quaternion(), fov: 60 };
   const keys = {};
   const SPEEDS = [0.1, 0.25, 0.5, 1, 2];
-  const paused = () => { const p = $('pause'); return !!p && !p.hidden; };
+  const paused = api.game.paused;
 
   // ---------- state of one object: pos, quat, scale, visible, light intensity, instance/draw count, light colour ----------
   function readS(o, s) {
@@ -257,7 +267,7 @@
   }
   function replayFrame(dt) {
     if (busy) return;
-    if (!paused() && performance.now() > pauseTry) { pauseTry = performance.now() + 1000; const b = $('pauseBtn'); if (b) b.click(); }
+    if (!paused() && performance.now() > pauseTry) { pauseTry = performance.now() + 1000; api.game.pause(); }
     const F = S.frames, t0 = F[0].t, t1 = F[F.length - 1].t;
     if (playing && !scrub) { pt += dt * speed; if (pt >= t1) { if (loop) pt = t0; else { pt = t1; playing = false; } } }
     pt = clamp(pt, t0, t1);
@@ -275,11 +285,9 @@
   }
 
   // ---------- render hooks ----------
-  const prevOBR = T.Scene.prototype.onBeforeRender;
-  T.Scene.prototype.onBeforeRender = function (r, sc, cam) {
+  api.three.onRender((r, sc, cam) => {   // (before each scene is drawn)
     try { if (cam && cam.isPerspectiveCamera) hook(r, sc, cam); } catch (err) { console.error('[havoc-replay]', err); }
-    return prevOBR.apply(this, arguments);
-  };
+  });
   function wrapRender(r) {   // while a saved file plays, draw its world instead of the game's
     r.__hcrW = true; const orig = r.render;
     r.render = function (s, c) { if (replay && S !== live && s === live.scene) s = S.scene; return orig.call(this, s, c); };
@@ -323,7 +331,7 @@
   }
   const inGame = () => live.scene && gr && performance.now() / 1000 - lastMain < 3;
   function beginReplay() {   // pause the game, hide its HUD, show the panel
-    if (!replay) { const r = menuOpen ? closeMenu(true) : false; liveFilter = gr.domElement.style.filter; weP = r || !paused(); if (!paused()) { const b = $('pauseBtn'); if (b) b.click(); } hud(true); recUI(); }
+    if (!replay) { const r = menuOpen ? closeMenu(true) : false; liveFilter = gr.domElement.style.filter; weP = r || !paused(); if (!paused()) api.game.pause(); hud(true); recUI(); }
     replay = true; pauseTry = performance.now() + 1000;
     const F = S.frames; pt = F[0].t; playing = true; scrub = false;
     S.scene.updateMatrixWorld();
@@ -350,7 +358,7 @@
     gcam.updateProjectionMatrix(); gcam.updateMatrixWorld();
     gr.domElement.style.filter = liveFilter;
     hud(false); showBar(false);
-    if (weP) { const b = $('resumeBtn'); if (b) b.click(); }
+    if (weP) api.game.resume();
     lastS = rt; recUI();
   }
   const toggle = () => replay ? exit() : toggleMenu();
@@ -392,7 +400,7 @@
   function toggleMenu() { menuOpen ? closeMenu() : openMenu(); }
   function openMenu() {
     if (replay || busy) return; if (!inGame()) return toast('Get into the game first.');
-    menuPaused = !paused(); if (menuPaused) { const b = $('pauseBtn'); if (b) b.click(); }
+    menuPaused = !paused(); if (menuPaused) api.game.pause();
     const pz = $('pause'); if (pz) { pauseVis = pz.style.visibility; pz.style.visibility = 'hidden'; }
     menuOpen = true; renderMenu(); menuEl.style.display = 'block'; recUI();
   }
@@ -401,7 +409,7 @@
     menuOpen = false; menuEl.style.display = 'none';
     const pz = $('pause'); if (pz) pz.style.visibility = pauseVis;
     const mp = menuPaused; menuPaused = false;
-    if (mp && !keepPaused) { const b = $('resumeBtn'); if (b) b.click(); }
+    if (mp && !keepPaused) api.game.resume();
     recUI(); return mp && !!keepPaused;
   }
   function renderMenu() {
@@ -428,7 +436,7 @@
   function menuAct(r) {
     if (r === 'start') startRec(); else if (r === 'stop') stopRec(false); else if (r === 'cancel') cancelRec(); else if (r === 'view') openViewer();
     else if (r === 'file') fileEl.click(); else if (r === 'close') closeMenu();
-    else if (r === 'len') { instLen = LENS[(LENS.indexOf(instLen) + 1) % LENS.length] || 30; try { localStorage.setItem('hcr.len', instLen); } catch (e) {} renderMenu(); }
+    else if (r === 'len') { instLen = LENS[(LENS.indexOf(instLen) + 1) % LENS.length] || 30; rcfg.len = instLen; rcfg.save(); renderMenu(); }
   }
 
   function setMode(m) {
@@ -837,7 +845,10 @@
     } else { for (const [s, v, o] of hiddenEls) { s.style.visibility = v; s.style.opacity = o; } hiddenEls = []; }
   }
 
-  window.__hcr = { v: 4, toggle, open: () => fileEl.click(), load: loadReplay, stats: () => ({ mode: recMode, clip: !!clip, menu: menuOpen, MB: Math.round((live.bytes || 0) / 1e6), frames: live.frames.length, seconds: live.frames.length ? +(live.frames[live.frames.length - 1].t - live.frames[0].t).toFixed(1) : 0, objects: live.E.size, buffers: live.BE.size, materials: live.ME.size, replay, file: S !== live }) };
+  window.__hcr = { v: 5, toggle, open: () => fileEl.click(), load: loadReplay, stats: () => ({ mode: recMode, clip: !!clip, menu: menuOpen, MB: Math.round((live.bytes || 0) / 1e6), frames: live.frames.length, seconds: live.frames.length ? +(live.frames[live.frames.length - 1].t - live.frames[0].t).toFixed(1) : 0, objects: live.E.size, buffers: live.BE.size, materials: live.ME.size, replay, file: S !== live }) };
   updButtons();
+  api.register({ id: 'havoc-replay', name: 'Havoc Replay', short: 'Replay', version: '2.5', menu: () => { if (replay) exit(); else if (!menuOpen) openMenu(); },
+    overlay: ['#hcr .menu', '#hcr .bar'], icon: 'M4 5h16v14H4zM8 5v14M16 5v14M4 9h4M4 15h4M16 9h4M16 15h4',
+    keys: [['Backquote', 'replay menu'], ['Shift+`', 'open a replay file']] });
   toast('Havoc Replay ready - instant replay is keeping the last ' + instLen + ' s. Press ` for the menu.');
-})();
+});
