@@ -13,7 +13,7 @@
   p.then(() => main(window.HavocMods), e => { console.error('[havoc-mods] could not load the mod API', e); alert('This Havoc City mod needs the Havoc Mod API, and it could not be downloaded.'); });
 })(api => {
   'use strict';
-  const V = 2;
+  const V = 3;
   if (window.__hgps) { if (window.__hgps.v === V) window.__hgps.open(); else alert('An older Havoc GPS is still running on this page. Refresh the page, then load it again.'); return; }
   const T = window.THREE;
   const TAU = Math.PI * 2, wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -34,12 +34,14 @@
     let json = src.slice(a + K.length, src.indexOf('\n', a)).trim(); if (json.endsWith(';')) json = json.slice(0, -1);
     const bm = /PERTH_OSM\.bin\s*=\s*"([^"]*)"/.exec(src);
     const line = name => { const m = new RegExp('^const ' + name + ' = .*$', 'm').exec(src); if (!m) throw new Error(name + ' not found'); return m[0]; };
-    const fn = name => {   // a whole function's source, by matching its braces
+    const fn = name => {   // a whole function's source, by matching its braces (strings and comments skipped)
       const i = src.indexOf('function ' + name + '('); if (i < 0) throw new Error(name + ' not found');
       let depth = 0, q = null;
       for (let k = src.indexOf('{', i); k < src.length; k++) {
         const c = src[k];
         if (q) { if (c === '\\') k++; else if (c === q) q = null; continue; }
+        if (c === '/' && src[k + 1] === '/') { k = src.indexOf('\n', k); if (k < 0) break; continue; }   // a comment can hold an apostrophe
+        if (c === '/' && src[k + 1] === '*') { k = src.indexOf('*/', k + 2) + 1; if (k <= 0) break; continue; }
         if (c === '"' || c === "'" || c === '`') q = c; else if (c === '{') depth++; else if (c === '}' && --depth === 0) return src.slice(i, k + 1);
       }
       throw new Error(name + ' is cut off');
@@ -50,7 +52,8 @@
   function build(inp) {
     const P = JSON.parse(inp.json); if (inp.bin) P.bin = inp.bin;
     const cl = (v, a, b) => v < a ? a : v > b ? b : v;
-    const D = new Function('PERTH_OSM', 'OSM_BT', 'clamp', inp.code + '\nreturn perthOSMData();')(P, 256, cl);
+    // v2unpack: the game's own unpacker for its newer map sections (terrain, house types...), which routing doesn't need
+    const D = new Function('PERTH_OSM', 'OSM_BT', 'clamp', 'v2Unpack', inp.code + '\nreturn perthOSMData();')(P, 256, cl, () => { });
     const nn = D.nn, ne = D.ne, nx = D.nx, nz = D.nz, ea = D.ea, eb = D.eb, ef = D.ef, en = D.en;
     const len = new Float32Array(ne), adjStart = new Int32Array(nn + 1);
     for (let i = 0; i < ne; i++) { len[i] = Math.hypot(nx[eb[i]] - nx[ea[i]], nz[eb[i]] - nz[ea[i]]); adjStart[ea[i] + 1]++; adjStart[eb[i] + 1]++; }

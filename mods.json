@@ -26,7 +26,7 @@
     {
       "id": "havoc-gps",
       "name": "Havoc GPS",
-      "version": "1.1",
+      "version": "1.2",
       "file": "mods/havoc-gps.js",
       "description": "Sat-nav for the real Perth map: search suburbs, streets, shops and landmarks, or right-click the big map. Routes on the real roads (one-way streets too) with turn-by-turn directions, a line on the road and the minimap, and it routes you to job markers on its own.",
       "default": true,
